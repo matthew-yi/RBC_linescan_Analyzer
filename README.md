@@ -149,3 +149,13 @@ Seattle Rain now uses its own overcast skyline artwork with layered grey storm c
 The command log is now borderless text over the theme background. Scroll with the mouse wheel; right-click (or Control-click on Mac) and choose **Copy log** to copy the complete log. Clicking the log also allows Ctrl+C / Command+C to copy it.
 
 Analysis progress retains the actual image count and percentage. During collection it shows activity without claiming a percentage. **Arasaka** displays shifting code characters, **Seattle / Seattle Rain** use a salmon, **Tokyo** uses cherry blossom flowers, and **Ocean** uses a walking crab. The marker advances with completed images; animations stop when processing ends or fails. **Standard** uses its native progress bar.
+
+Arasaka now uses a front-facing red/violet scan-bar background adapted from the supplied reference. It fills both windows as they resize, appears behind labels and the text log, and retains the existing red controls, code terminals, and shifting-code progress indicator. Artwork stays dark enough for interface readability; scan pixels and exports are unchanged.
+
+Arasaka’s background light bars and energy glow now pulse gently in both windows. The pattern stays aligned, near-black areas remain dark, and UI text is not recolored. Individually randomized bar brightness provides a gradual pulse; animation pauses in hidden windows and stops when changing themes.
+
+Arasaka now detects the vertical light bars and assigns each a separate random brightness target and wait time. Bars ease independently toward their targets, so adjacent bars can brighten and dim at once without a repeating whole-image pulse. Dark areas, alignment, labels, and scan pixels remain unchanged.
+
+Arasaka line animation now uses visible neon segments rather than brightness modulation alone. Each detected vertical line has an independent random length, brightness, vertical center, and hold time. Original permanent bars are dimmed so segments visibly grow and shrink; soft glow preserves the reference style. Theme switching stops the animation, and scans and interface text are unchanged.
+
+Current Arasaka motion: bar length, vertical position, and brightness follow a continuous wave traveling from left to right. Neighboring bars rise and fall in sequence, replacing independent random jumps while retaining the original red/violet background and glow.

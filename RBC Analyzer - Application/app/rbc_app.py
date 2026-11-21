@@ -563,13 +563,59 @@ class WeatherParticle:
         return self.x*width,self.y*height
 
 
+class ArasakaLinePulse:
+    """Neon bar lengths and brightness follow a continuous traveling wave."""
+    def __init__(self,scene):
+        from PIL import Image, ImageEnhance, ImageOps
+        self.scene=scene.copy()
+        self.phase=0.0
+        mask=ImageOps.grayscale(scene).point(lambda v:max(0,min(255,(v-18)*6)))
+        # Keep the original cloud and texture, but dim the permanent light bars
+        # so the changing segment lengths are clearly visible.
+        self.base=Image.composite(ImageEnhance.Brightness(scene).enhance(.20),scene,mask)
+        strip=ImageOps.grayscale(scene).resize((scene.width,1),Image.Resampling.BOX)
+        profile=list(strip.get_flattened_data() if hasattr(strip,'get_flattened_data') else strip.getdata())
+        peaks=[x for x in range(1,scene.width-1)
+               if profile[x]>8 and profile[x]>=profile[x-1] and profile[x]>profile[x+1]]
+        if not peaks:
+            peaks=list(range(0,scene.width,max(1,scene.width//64))) or [0]
+        self.bars=[]
+        for x in peaks:
+            violet=math.sin(x/max(1,scene.width)*math.pi)**2
+            self.bars.append({'x':x,'level':.5,'length':.5,'center':.5,
+                              'color':(255,round(24+violet*20),round(77+violet*125))})
+        self.line_width=max(1,min(3,round(scene.width/700)))
+
+    def step(self):
+        from PIL import Image, ImageChops, ImageDraw, ImageFilter
+        lights=Image.new('RGB',self.scene.size)
+        draw=ImageDraw.Draw(lights)
+        self.phase+=.08
+        wavelength=max(1,self.scene.width*.70)
+        for bar in self.bars:
+            angle=bar['x']*math.tau/wavelength-self.phase
+            crest=(1+math.sin(angle))/2
+            bar['level']=.35+.65*crest
+            bar['length']=.16+.70*crest
+            bar['center']=.5+.055*math.sin(angle+.7)
+            center=max(bar['length']/2,min(1-bar['length']/2,bar['center']))
+            top=max(0,round((center-bar['length']/2)*(self.scene.height-1)))
+            bottom=min(self.scene.height-1,round((center+bar['length']/2)*(self.scene.height-1)))
+            bar['bounds']=(top,bottom)
+            color=tuple(round(channel*bar['level']) for channel in bar['color'])
+            draw.line((bar['x'],top,bar['x'],bottom),fill=color,width=self.line_width)
+        glow=lights.filter(ImageFilter.GaussianBlur(1.6))
+        return ImageChops.screen(self.base,ImageChops.screen(glow,lights))
+
+
 class SeattleBackdrop(CyberTerminal):
-    """Responsive city artwork with optional rain or cherry blossom particles."""
+    """Responsive theme artwork with optional rain or cherry blossom particles."""
     def set_scene(self,filename,effect=None):
         if (filename,effect)==(getattr(self,'scene_file',None),getattr(self,'effect',None)):
             return
         self.scene_file,self.effect=filename,effect
         self.scene_size=None
+        self.line_pulse=None
         if hasattr(self,'skyline'):
             del self.skyline
         self.particles=[WeatherParticle(effect) for _ in range(200 if effect=='rain' else 22)] if effect else []
@@ -579,20 +625,32 @@ class SeattleBackdrop(CyberTerminal):
         if not self.running:
             return
         if self.winfo_ismapped():
-            from PIL import Image, ImageTk
+            from PIL import Image, ImageOps, ImageTk
             size=(max(1,self.winfo_width()),max(1,self.winfo_height()))
+            pulsing=getattr(self,'scene_file',None)=='arasaka_front.png'
             if not hasattr(self,'skyline'):
                 filename=getattr(self,'scene_file','seattle_skyline.png')
                 with Image.open(Path(__file__).resolve().parent/'assets'/filename) as image:
                     self.skyline=image.convert('RGB')
             if getattr(self,'scene_size',None)!=size or not self.find_withtag('backdrop'):
-                scene=seattle_background(self.skyline,size)
+                if getattr(self,'scene_file',None)=='arasaka_front.png':
+                    scene=ImageOps.fit(self.skyline,size,method=Image.Resampling.LANCZOS)
+                    scene=Image.blend(scene,Image.new('RGB',size,'#09080d'),.16)
+                else:
+                    scene=seattle_background(self.skyline,size)
                 if getattr(self,'effect',None)=='rain':
                     scene=Image.blend(scene,Image.new('RGB',size,'#202830'),.12)
-                self.photo=ImageTk.PhotoImage(scene,master=self)
+                if pulsing:
+                    self.line_pulse=ArasakaLinePulse(scene)
+                    self.photo=ImageTk.PhotoImage(scene,master=self)
+                else:
+                    self.photo=ImageTk.PhotoImage(scene,master=self)
                 self.delete('all')
                 self.create_image(0,0,image=self.photo,anchor='nw',tags='backdrop')
                 self.scene_size=size
+            if pulsing:
+                self.photo=ImageTk.PhotoImage(self.line_pulse.step(),master=self)
+                self.itemconfigure('backdrop',image=self.photo)
             if getattr(self,'effect',None)=='rain':
                 count=max(160,min(360,round(size[0]*size[1]/1800)))
                 if len(self.particles)<count:
@@ -617,7 +675,8 @@ class SeattleBackdrop(CyberTerminal):
             callback=getattr(self,'on_draw',None)
             if callback:
                 callback(self)
-        self.timer=self.after(60 if getattr(self,'effect',None) else 250,self.animate)
+        interval=85 if getattr(self,'scene_file',None)=='arasaka_front.png' else 60 if getattr(self,'effect',None) else 250
+        self.timer=self.after(interval,self.animate)
 
 
 class App:
@@ -776,7 +835,7 @@ class App:
                 settings=settings.replace(old,new)
             self.style.theme_create('tokyo',parent='clam',settings=json.loads(settings))
         for panel in self.seattle_panels:
-            panel.set_scene('tokyo_skyline.png' if tokyo else 'seattle_rain_skyline.png' if rain else 'seattle_skyline.png',
+            panel.set_scene('tokyo_skyline.png' if tokyo else 'seattle_rain_skyline.png' if rain else 'arasaka_front.png' if dark else 'seattle_skyline.png',
                             'petals' if tokyo else 'rain' if rain else None)
         self.style.theme_use('tokyo' if tokyo else 'seattle' if seattle else 'ocean' if ocean else 'arasaka' if dark else self.default_theme)
         background,foreground=surface_theme_colors(self.root,self.style)
@@ -794,7 +853,7 @@ class App:
         self.editor_sidebar.pack_configure(padx=(8 if ocean or city else 0),pady=(8 if ocean or city else 0))
         self.editor_viewport.pack_configure(padx=(8 if ocean or city else 0),pady=(8 if ocean or city else 0))
         for terminal in self.theme_terminals + self.ocean_panels + self.seattle_panels:
-            active = city if terminal in self.seattle_panels else ocean if terminal in self.ocean_panels else dark
+            active = (city or dark) if terminal in self.seattle_panels else ocean if terminal in self.ocean_panels else dark
             if active:
                 if terminal in (self.main_ocean,self.main_seattle):
                     terminal.place(x=0,y=0,relwidth=1,relheight=1)

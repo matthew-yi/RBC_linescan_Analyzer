@@ -50,3 +50,15 @@ Final Tokyo prompt: Use case: style-transfer. Turn the attached Tokyo skyline ph
 `seattle_rain_skyline.png` is a separate built-in image-generator edit of the sunny Seattle artwork; regular Seattle still uses the original. Foreground rain is animated in code.
 
 Final edit prompt: Edit this Seattle pixel-art skyline for a POURING RAIN weather variant. Change the bright blue sky to a fully overcast GRAY sky with layered, thick storm clouds, light and dark slate grey pixel clusters, NO blue sky patches and NO sunshine. Keep the Space Needle, all buildings, Mount Rainier, trees, camera framing, exact landmark positions, and crisp pixel art style. Cool overcast lighting, slightly muted wet green trees and wet-looking roofs, light atmospheric haze around mountain. Do not draw foreground raindrops or rain streaks; animated rain is added by app. No lightning, text, logos, UI, borders. Preserve the image dimensions and composition.
+
+## Front-facing Arasaka background
+
+`arasaka_front.png` was generated using the built-in image generator from the user's supplied abstract red/purple reference. It is the full-window background in both Arasaka windows, proportionally resized and slightly dimmed at runtime.
+
+Final prompt: Use case: style-transfer. Create a FRONT-FACING desktop background based closely on the attached red/purple cyberpunk abstract image. Correct its oblique sideways perspective into a straight-on orthographic view, like looking directly at a flat display. Preserve the dark near-black background, dense evenly spaced vertical glowing scan bars in deep red, crimson and violet, fine digital grain, and a luminous magenta/red abstract waveform / energy cloud. The vertical bars should be parallel, equally spaced across the picture, no receding lines or vanishing point. Center the red-magenta volumetric energy plume across the middle, with a dimmer symmetrical falloff at the sides. Subtle CRT texture, restrained highlights, cinematic black and crimson palette suitable behind readable UI text. Landscape 1536x1024. No text, logo, interface, border, objects, people or giant white highlights. Treat attached image as the specific visual reference, not a cityscape or skyline.
+
+The Arasaka image is animated at runtime using independently randomized brightness targets for detected vertical bars, with a luminance mask preserving dark regions. The source asset remains unchanged.
+
+Current Arasaka renderer dims the fixed bars and draws independently changing neon segments at detected line positions. Segment length, center, brightness and timing vary independently, with soft glow. The source artwork remains unchanged.
+
+The current Arasaka line animation uses a spatially coherent traveling wave instead of random targets: each line grows and brightens at the passing crest, then shrinks and dims. The source image remains unchanged.
