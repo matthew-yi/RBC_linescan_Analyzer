@@ -1,0 +1,73 @@
+The operation couldn’t be completed. Unable to locate a Java Runtime that supports (null).
+Please visit http://www.java.com for information on installing Java.
+
+The operation couldn’t be completed. Unable to locate a Java Runtime that supports (null).
+Please visit http://www.java.com for information on installing Java.
+
+Rule0: nLoose=184 nTight=227 boost=0.23
+Rule0: skipped
+Rule2a: triggered nFinest=184 nCoarset=37 nLoose=184
+Final detect: dense vessel (nLoose=184), baseline ON, sigma=2.04 minDist=7
+Pass1: 61 RBCs at 53.2Â°
+PlasmaCheck: spacingCV=0.458 period=49.2 flag=0
+Rule0: nLoose=159 nTight=199 boost=0.25
+Rule0: TRIGGERED dense path â using baseline subtraction
+Pass1: 199 RBCs at 54.4Â°
+PlasmaCheck: spacingCV=1.043 period=15.1 flag=1
+Pass1 flagged â running V9 fallback
+Pass2 (V9 fallback): 80 RBCs
+Rule0: nLoose=162 nTight=186 boost=0.15
+Rule0: skipped
+Final detect: dense vessel (nLoose=162), baseline ON, sigma=2.31 minDist=7
+Pass1: 138 RBCs at 29.6Â°
+PlasmaCheck: spacingCV=0.303 period=21.7 flag=0
+Rule0: nLoose=203 nTight=252 boost=0.24
+Rule0: skipped
+Rule2a: triggered nFinest=203 nCoarset=39 nLoose=203
+Final detect: dense vessel (nLoose=203), baseline ON, sigma=1.85 minDist=6
+Pass1: 52 RBCs at 65.6Â°
+PlasmaCheck: spacingCV=0.503 period=57.7 flag=0
+Rule0: nLoose=277 nTight=278 boost=0.00
+Rule0: skipped
+Final detect: dense vessel (nLoose=277), baseline ON, sigma=1.35 minDist=4
+Pass1: 260 RBCs at -17.2Â°
+PlasmaCheck: spacingCV=0.395 period=11.5 flag=0
+Rule0: nLoose=260 nTight=260 boost=0.00
+Rule0: skipped
+Final detect: dense vessel (nLoose=260), baseline ON, sigma=1.44 minDist=5
+Pass1: 225 RBCs at -17.4Â°
+PlasmaCheck: spacingCV=0.351 period=13.3 flag=0
+Rule0: nLoose=161 nTight=174 boost=0.08
+Rule0: skipped
+Final detect: dense vessel (nLoose=161), baseline ON, sigma=2.33 minDist=7
+Pass1: 141 RBCs at -39.2Â°
+PlasmaCheck: spacingCV=0.348 period=21.3 flag=0
+Rule0: nLoose=252 nTight=291 boost=0.15
+Rule0: skipped
+Rule2a: triggered nFinest=252 nCoarset=40 nLoose=252
+Final detect: dense vessel (nLoose=252), baseline ON, sigma=1.49 minDist=5
+Pass1: 152 RBCs at -36.6Â°
+PlasmaCheck: spacingCV=0.428 period=19.7 flag=0
+Rule0: nLoose=152 nTight=172 boost=0.13
+Rule0: skipped
+Rule2a: triggered nFinest=152 nCoarset=49 nLoose=152
+Final detect: dense vessel (nLoose=152), baseline ON, sigma=2.47 minDist=8
+Pass1: 118 RBCs at -43.2Â°
+PlasmaCheck: spacingCV=0.300 period=25.4 flag=0
+Rule0: nLoose=204 nTight=259 boost=0.27
+Rule0: TRIGGERED dense path â using baseline subtraction
+Pass1: 260 RBCs at -48.6Â°
+PlasmaCheck: spacingCV=0.932 period=11.5 flag=1
+Pass1 flagged â running V9 fallback
+Pass2 (V9 fallback): 106 RBCs
+Rule0: nLoose=168 nTight=205 boost=0.22
+Rule0: skipped
+Rule2a: triggered nFinest=168 nCoarset=47 nLoose=168
+Final detect: dense vessel (nLoose=168), baseline ON, sigma=2.23 minDist=7
+Pass1: 110 RBCs at -41.6Â°
+PlasmaCheck: spacingCV=0.371 period=27.3 flag=0
+Rule0: nLoose=116 nTight=137 boost=0.18
+Rule0: skipped
+Final detect: dense vessel (nLoose=116), baseline ON, sigma=4.69 minDist=15
+Pass1: 81 RBCs at -44.8Â°
+PlasmaCheck: spacingCV=0.265 period=37.0 flag=0

@@ -1,0 +1,83 @@
+The operation couldn’t be completed. Unable to locate a Java Runtime that supports (null).
+Please visit http://www.java.com for information on installing Java.
+
+The operation couldn’t be completed. Unable to locate a Java Runtime that supports (null).
+Please visit http://www.java.com for information on installing Java.
+
+Rule0: nLoose=285 nTight=306 boost=0.07
+Rule0: skipped
+Rule2a: triggered nFinest=285 nCoarset=38 nLoose=285
+Final detect: dense vessel (nLoose=285), baseline ON, sigma=1.32 minDist=4
+Pass1: 206 RBCs at -32.0Â°
+PlasmaCheck: spacingCV=0.531 period=14.6 flag=0
+Rule0: nLoose=246 nTight=307 boost=0.25
+Rule0: skipped
+Rule2a: triggered nFinest=246 nCoarset=27 nLoose=246
+Final detect: dense vessel (nLoose=246), baseline ON, sigma=1.52 minDist=5
+Pass1: 68 RBCs at 63.6Â°
+PlasmaCheck: spacingCV=0.675 period=44.1 flag=1
+Pass1 flagged â running V9 fallback
+Pass2 (V9 fallback): 27 RBCs
+Rule0: nLoose=258 nTight=272 boost=0.05
+Rule0: skipped
+Rule2a: triggered nFinest=258 nCoarset=45 nLoose=258
+Final detect: dense vessel (nLoose=258), baseline ON, sigma=1.45 minDist=5
+Pass1: 193 RBCs at 30.2Â°
+PlasmaCheck: spacingCV=0.399 period=15.5 flag=0
+Rule0: nLoose=254 nTight=270 boost=0.06
+Rule0: skipped
+Rule2a: triggered nFinest=254 nCoarset=43 nLoose=254
+Final detect: dense vessel (nLoose=254), baseline ON, sigma=1.48 minDist=5
+Pass1: 172 RBCs at -37.4Â°
+PlasmaCheck: spacingCV=0.589 period=17.4 flag=1
+Pass1 flagged â running V9 fallback
+Pass2 (V9 fallback): 52 RBCs
+Rule0: nLoose=316 nTight=332 boost=0.05
+Rule0: skipped
+Rule2a: triggered nFinest=316 nCoarset=41 nLoose=316
+Final detect: dense vessel (nLoose=316), baseline ON, sigma=1.19 minDist=4
+Pass1: 237 RBCs at -26.2Â°
+PlasmaCheck: spacingCV=0.391 period=12.7 flag=0
+Rule0: nLoose=140 nTight=143 boost=0.02
+Rule0: skipped
+Final detect: dense vessel (nLoose=140), baseline ON, sigma=2.68 minDist=9
+Pass1: 127 RBCs at -38.4Â°
+PlasmaCheck: spacingCV=0.374 period=23.6 flag=0
+Rule0: nLoose=293 nTight=353 boost=0.20
+Rule0: skipped
+Rule2a: triggered nFinest=293 nCoarset=34 nLoose=293
+Final detect: dense vessel (nLoose=293), baseline ON, sigma=1.28 minDist=4
+Pass1: 139 RBCs at -45.4Â°
+PlasmaCheck: spacingCV=0.659 period=21.6 flag=1
+Pass1 flagged â running V9 fallback
+Pass2 (V9 fallback): 58 RBCs
+Rule0: nLoose=393 nTight=424 boost=0.08
+Rule0: skipped
+Rule2a: triggered nFinest=393 nCoarset=43 nLoose=393
+Final detect: dense vessel (nLoose=393), baseline ON, sigma=0.95 minDist=3
+Pass1: 315 RBCs at 17.2Â°
+PlasmaCheck: spacingCV=0.428 period=9.5 flag=0
+Rule0: nLoose=244 nTight=299 boost=0.23
+Rule0: skipped
+Rule2a: triggered nFinest=244 nCoarset=39 nLoose=244
+Final detect: dense vessel (nLoose=244), baseline ON, sigma=1.54 minDist=5
+Pass1: 101 RBCs at 57.6Â°
+PlasmaCheck: spacingCV=0.426 period=29.7 flag=0
+Rule0: nLoose=238 nTight=296 boost=0.24
+Rule0: skipped
+Rule2a: triggered nFinest=238 nCoarset=42 nLoose=238
+Final detect: dense vessel (nLoose=238), baseline ON, sigma=1.58 minDist=5
+Pass1: 140 RBCs at -37.4Â°
+PlasmaCheck: spacingCV=0.394 period=21.4 flag=0
+Rule0: nLoose=255 nTight=280 boost=0.10
+Rule0: skipped
+Rule2a: triggered nFinest=255 nCoarset=47 nLoose=255
+Final detect: dense vessel (nLoose=255), baseline ON, sigma=1.47 minDist=5
+Pass1: 198 RBCs at -26.2Â°
+PlasmaCheck: spacingCV=0.398 period=15.2 flag=0
+Rule0: nLoose=173 nTight=208 boost=0.20
+Rule0: skipped
+Rule2a: triggered nFinest=173 nCoarset=54 nLoose=173
+Final detect: dense vessel (nLoose=173), baseline ON, sigma=2.17 minDist=7
+Pass1: 72 RBCs at 50.6Â°
+PlasmaCheck: spacingCV=0.328 period=41.7 flag=0

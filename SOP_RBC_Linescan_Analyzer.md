@@ -37,7 +37,7 @@ The application creates a new **`<experiment> - RBC Analysis - <date and time>`*
 
 ## 4. Review every image
 
-Check whether the red lines follow the RBC streaks and whether any detections are missing or duplicated. Pay extra attention to images showing a QC flag.
+Check whether the red lines follow the RBC streaks and whether any detections are missing or duplicated. Pay extra attention to images showing a QC flag. The editor also shows apparent RBC speed in mm/s and derived lineal density in RBCs/mm; click **Speed / calibration details** to inspect the angle, spatial scale, line period, and full Speed QC reasons.
 
 | Task | Action |
 | --- | --- |
@@ -61,7 +61,7 @@ New lines use the detected angle. After checking an image, click **Save / Next**
    - **`RBC_Final_Results.xlsx`** — final results workbook.
    - **`RBC_Final_Results.csv`** — detailed final count/edit table.
    - **`RBC_Annotated/`** — saved annotated TIFF images.
-3. Check the final counts and frame times before using the results.
+3. Check the final counts and frame times before using the results. Also check **Apparent RBC speed (mm/s)**, **Lineal density (RBCs/mm)**, and **Speed QC** in Excel. Read the **Measurement Notes** sheet for the formula, calibration requirements, and limitations.
 
 **Flux (RBCs/s) = final RBC count ÷ frame period (seconds).** The exported flux already includes this calculation; do not divide it by frame period again.
 
@@ -78,3 +78,9 @@ Click **Save** before stopping. To return later, launch the application, click *
 - **Final workbook is missing:** complete and save the review of every image, then click Finish / export.
 
 The on-screen log appears as text over the background. Scroll to read earlier messages; right-click (Control-click on Mac) and select **Copy log** to copy all messages.
+
+### Interpreting speed
+
+Speed requires a valid spatial scale and scan-line period from the acquisition metadata; frame duration alone is insufficient. **N/A** means speed could not be estimated with valid inputs. **REVIEW** means inspect the fit and calibration before using the estimate. The current value is one unsigned, uncorrected apparent speed per image. Display zoom and count corrections do not refit its angle. Scanner-motion correction and time-resolved velocity are not included.
+
+**Lineal density (RBCs/mm) = reviewed flux (RBCs/s) ÷ apparent speed (mm/s).** It updates with count edits and inherits Speed QC. N/A indicates that the required speed or flux is unavailable.

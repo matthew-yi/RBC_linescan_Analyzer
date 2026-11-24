@@ -14,7 +14,7 @@ from datetime import datetime
 from contextlib import ExitStack
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
-from rbc_workflow import prepare, build_macro, import_detections, save_session
+from rbc_workflow import prepare, build_macro, import_detections, save_session, speed_measurement, streak_slope, lineal_density
 
 
 def create_run_folder(source):
@@ -892,8 +892,9 @@ class App:
         self.review_buttons = []
         sidebar = self.surface(self.editor, padding=12, width=200)
         sidebar.pack(side='right', fill='y')
-        self.surface(sidebar, label=True, text='LINESCAN TOOLS', font=('TkDefaultFont', 11, 'bold')).pack(anchor='w', pady=(0, 12))
-        self.surface(sidebar, label=True, textvariable=self.measurements, justify='left').pack(anchor='w', pady=(0, 12))
+        self.surface(sidebar, label=True, text='LINESCAN TOOLS', font=('TkDefaultFont', 11, 'bold')).pack(anchor='w', pady=(0, 8))
+        self.surface(sidebar, label=True, textvariable=self.measurements, justify='left', wraplength=230).pack(anchor='w', pady=(0, 4))
+        ttk.Button(sidebar,text='Speed / calibration details',command=self.show_speed_details).pack(fill='x',pady=(0,2))
         for label, mode in [('Add / remove RBC lines', 'add'), ('Pan image', 'pan')]:
             button = ttk.Radiobutton(sidebar, text=label, variable=self.tool, value=mode, command=self.render)
             button.pack(anchor='w', pady=3)
@@ -1268,8 +1269,8 @@ class App:
         self.canvas.coords('bitmap', self.origin_x, 0)
         self.canvas.delete('lines')
         rec = self.records[self.index]
-        slope = math.tan(math.radians(rec['angle']))
-        if self.show_lines.get():
+        slope = streak_slope(rec)
+        if self.show_lines.get() and slope is not None:
             for y in rec['peaks']:
                 self.canvas.create_line(self.origin_x, y*self.scale,
                     self.origin_x+(self.image.width-1)*self.scale,
@@ -1280,8 +1281,40 @@ class App:
         self.editor_status.set(f'{self.index+1}/{len(self.records)} • {self.scale:.0%} • {reviewed} reviewed')
         duration = rec['meta'][0]
         flux = f'{len(rec["peaks"])/duration:.2f}' if duration > 0 else 'N/A'
-        self.measurements.set(f'RBC count: {len(rec["peaks"])}\nFrame period: {duration:g} s\nFlux: {flux} RBCs/s\n{rec.get("qc", "OK")}')
+        speed=speed_measurement(rec)
+        speed_text=f'{speed["mm_s"]:.4g} mm/s' if speed['mm_s'] is not None else 'N/A'
+        flux_value=len(rec['peaks'])/duration if duration > 0 else None
+        density=lineal_density(flux_value,speed['mm_s'])
+        density_text=f'{density:.4g} RBCs/mm' if density is not None else 'N/A'
+        speed_qc=speed['qc'].split(':',1)[0]
+        detection_qc='OK' if rec.get('qc','OK') in ('','OK') else 'Flagged (details)'
+        self.measurements.set(f'RBC count: {len(rec["peaks"])}\nFrame period: {duration:g} s\nFlux: {flux} RBCs/s\nSpeed: {speed_text} (apparent)\nLineal density: {density_text}\nSpeed QC: {speed_qc}\nDetection QC: {detection_qc}')
         self.canvas.configure(cursor='fleur' if self.active_tool() == 'pan' else 'crosshair')
+
+    def show_speed_details(self):
+        if not self.records:
+            messagebox.showinfo('Speed / calibration','Open a review image to inspect its calibration.',parent=self.editor)
+            return
+        speed=speed_measurement(self.records[self.index])
+        def show(value,unit):
+            return f'{value:.6g} {unit}' if value is not None and math.isfinite(value) else 'N/A'
+        text=(f'Apparent RBC speed: {show(speed["mm_s"],"mm/s")}\n'
+              f'Streak angle from horizontal: {show(speed["angle"],"degrees")}\n'
+              f'Spatial scale along scan: {show(speed["scale"] if speed["scale"] and speed["scale"]>0 else None,"um/pixel")}\n'
+              f'Time between rows: {show(speed["line_period"] if speed["line_period"] and speed["line_period"]>0 else None,"s/row")}\n\n'
+              f'Speed QC: {speed["qc"]}\n'
+              f'Detection QC: {self.records[self.index].get("qc","OK")}\n\n'
+              'Speed = scale / (1000 x line period x |tan(angle)|).\n'
+              'Lineal density (RBCs/mm) = flux (RBCs/s) / speed (mm/s).\n'
+              'Density updates with count edits and inherits Speed QC.\n'
+              'Uses the original pixels, independent of display zoom.\n\n'
+              'This is one unsigned, apparent speed per image. Scanner-motion correction is not applied. '
+              'Adding/removing lines changes counts, not the fitted angle. '
+              'Review shallow/limit angles, curved streaks, changing flow and possible stalls. '
+              'Basic QC does not establish measurement accuracy.\n\n'
+              'References: Kleinfeld et al. (1998); Drew et al. (2010); Chaigneau et al. (2019). '
+              'Full method notes are included in the exported workbook.')
+        messagebox.showinfo('Speed / calibration',text,parent=self.editor)
 
     def click(self, event):
         self.canvas.focus_set()
@@ -1300,7 +1333,10 @@ class App:
         x,y = (self.canvas.canvasx(event.x)-self.origin_x)/self.scale, self.canvas.canvasy(event.y)/self.scale
         if not (0<=x<self.image.width and 0<=y<self.image.height): return
         rec = self.records[self.index]
-        slope = math.tan(math.radians(rec['angle']))
+        slope = streak_slope(rec)
+        if slope is None:
+            messagebox.showerror('Streak angle unavailable','This image has no valid streak angle. Reanalyze it before editing lines.',parent=self.editor)
+            return
         intercept = y+x*slope
         peaks = rec['peaks']
         before = peaks.copy()
@@ -1370,8 +1406,8 @@ class App:
             rec = self.records[self.index]
             annotated = self.image.copy()
             draw = ImageDraw.Draw(annotated)
-            slope = math.tan(math.radians(rec['angle']))
-            for y in rec['peaks']:
+            slope = streak_slope(rec)
+            for y in (rec['peaks'] if slope is not None else []):
                 draw.line((0,y,self.image.width-1,y-(self.image.width-1)*slope), fill=(255,0,0), width=1)
             path = self.output / 'RBC_Annotated' / (rec['image']+'_annotated.tif')
             temp = path.with_suffix('.tmp')

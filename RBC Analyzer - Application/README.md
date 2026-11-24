@@ -143,3 +143,31 @@ Arasaka now detects the vertical light bars and assigns each a separate random b
 Arasaka line animation now uses visible neon segments rather than brightness modulation alone. Each detected vertical line has an independent random length, brightness, vertical center, and hold time. Original permanent bars are dimmed so segments visibly grow and shrink; soft glow preserves the reference style. Theme switching stops the animation, and scans and interface text are unchanged.
 
 Current Arasaka motion: bar length, vertical position, and brightness follow a continuous wave traveling from left to right. Neighboring bars rise and fall in sequence, replacing independent random jumps while retaining the original red/violet background and glow.
+
+## RBC speed in mm/s
+
+The editor now shows **Speed (apparent)** in mm/s and a short **Speed QC** status. Click **Speed / calibration details** for the full reasons, streak angle, spatial scale, and line period.
+
+For raw images with distance across columns and time down rows:
+
+`speed (mm/s) = scale (um/pixel) / [1000 × line period (s/row) × |tan(angle)|]`
+
+Angle is measured from horizontal in original pixel coordinates; display zoom and brightness do not change it. The spatial scale must describe distance along the actual scan. The time calibration is the interval between successive image rows, including flyback. A fallback total frame duration calibrates flux, not speed. Example: 0.5 um/pixel, 0.001 s/row and 45 degrees gives 0.5 mm/s.
+
+- **OK (basic checks):** the supplied values pass basic validity checks. This does not independently validate the angle fit or instrument calibration.
+- **REVIEW:** near-horizontal angle (absolute angle ≤2°), angle near/outside the detector search boundary (≥79°), only one detection, or flagged detection QC. Finite estimates are retained for review. The angle thresholds are heuristic review rules, not published confidence intervals.
+- **N/A:** missing, nonpositive or nonfinite scale/line period; invalid or horizontal angle; no RBC detections; or blank image. A vertical/invalid angle is not reported as zero speed.
+
+Working CSVs and final CSVs include **Apparent RBC Speed (mm/s)**, angle, spatial scale, line period, Speed QC, and Speed Method. The final Excel **Results** sheet appends speed, angle, scale and Speed QC while preserving the existing count/flux columns. Speed cells include Excel formulas and cached values. **Review Details** contains the full audit fields; **Measurement Notes** explains the method, checks and references. The legacy `Velocity (um/s)` working column is retained.
+
+This is an **unsigned, whole-image, slope-based apparent speed**, not a signed flow direction or time-resolved velocity trace. It uses the existing detector's fitted angle; it does not implement a new Radon-transform estimator, per-cell fits, or scanner-motion correction. Manual line additions/removals do not refit the angle. Stalls, curved streaks, changing flow, acquisition geometry, and scanner timing require further review.
+
+Existing sessions are supported: reopen `session.json`, inspect the speed/calibration details, and save. New working columns are recalculated for the saved records; completed reviews also regenerate the final exports. No reanalysis is needed merely for unit conversion, provided the stored angle and calibration are suitable.
+
+References: [Kleinfeld et al. (1998)](https://doi.org/10.1073/pnas.95.26.15741), [Drew et al. (2010)](https://doi.org/10.1007/s10827-009-0159-1), and [Chaigneau et al. (2019)](https://doi.org/10.3389/fnins.2019.00644). These support the inverse-slope measurement principle and its limitations; they do not constitute validation of this application's complete implementation.
+
+## Lineal density
+
+The editor now shows **Lineal density (RBCs/mm)**, calculated as reviewed RBC flux (RBCs/s) divided by apparent RBC speed (mm/s) for the same image. It updates when lines are added or removed. Final CSVs and both Excel result tables include **Lineal Density (RBCs/mm)**; the Excel Results sheet includes a formula and cached value.
+
+Density is a derived interval-level estimate and inherits the speed calibration and **Speed QC** limitations. It is **N/A** when flux or speed is unavailable or speed is nonpositive; stalled flow cannot be assessed by dividing flux by speed. The working CSV's existing RBCs/um column remains available; multiply by 1000 to obtain RBCs/mm. Reopen an existing session and save to refresh its output columns; final exports require all images to be reviewed.

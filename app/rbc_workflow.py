@@ -157,16 +157,94 @@ def import_detections(records, output):
     save_session(records, output)
 
 
+SPEED_METHOD = 'Apparent speed from whole-image streak angle; scanner-motion correction not applied'
+
+
+def finite_number(value):
+    try:
+        number=float(value)
+    except (TypeError,ValueError,OverflowError):
+        return None
+    return number if math.isfinite(number) else None
+
+
+def streak_slope(rec):
+    angle=finite_number(rec.get('angle'))
+    return math.tan(math.radians(angle)) if angle is not None and abs(angle)<90 else None
+
+
+def speed_measurement(rec):
+    """Calibrated unsigned inverse-slope estimate, with basic validity/review checks.
+
+    x is distance in raw image columns; y is elapsed time in image rows.
+    The 2 and 79 degree thresholds are review heuristics, not confidence intervals.
+    """
+    meta=rec.get('meta',[-1,-1,-1,-1])
+    period=finite_number(meta[1])
+    scale=finite_number(meta[2])
+    angle=finite_number(rec.get('angle'))
+    invalid,warnings=[],[]
+    if scale is None or scale<=0:
+        invalid.append('Missing/invalid spatial scale (um/pixel)')
+    if period is None or period<=0:
+        invalid.append('Missing/invalid scan line period (s/row)')
+    if angle is None or abs(angle)>=90:
+        invalid.append('Invalid streak angle')
+    elif abs(angle)<=1e-6:
+        invalid.append('Horizontal streak: finite speed cannot be resolved')
+    else:
+        if abs(angle)<=2:
+            warnings.append('Near-horizontal angle: speed is sensitive to angle error')
+        if abs(angle)>=79:
+            warnings.append('Near/outside angle-search limit: slow flow or stalls may be unresolved')
+    count=len(rec.get('peaks',[]))
+    if count==0:
+        invalid.append('No RBC detections to support the angle estimate')
+    elif count==1:
+        warnings.append('Only one RBC detection: inspect streak alignment')
+    detection_qc=rec.get('qc','OK')
+    if 'BLANK' in detection_qc.upper():
+        invalid.append('Blank image')
+    elif detection_qc not in ('','OK'):
+        warnings.append('Detection QC flagged: inspect streak alignment')
+    velocity=None
+    if not invalid:
+        velocity=(scale/1000)/period/abs(math.tan(math.radians(angle)))
+        if not math.isfinite(velocity) or velocity<=0 or not math.isfinite(velocity*1000):
+            invalid.append('Speed calculation outside valid numeric range')
+            velocity=None
+    qc=('N/A: '+'; '.join(invalid)) if invalid else ('REVIEW: '+'; '.join(warnings)) if warnings else 'OK (basic checks)'
+    return {'mm_s':velocity,'um_s':velocity*1000 if velocity is not None else None,
+            'angle':angle,'scale':scale,'line_period':period,'qc':qc,'method':SPEED_METHOD}
+
+
+def speed_columns(rec):
+    speed=speed_measurement(rec)
+    return {'Apparent RBC Speed (mm/s)':speed['mm_s'],
+            'Streak Angle (deg)':speed['angle'],
+            'Spatial Scale (um/px)':speed['scale'] if speed['scale'] is not None and speed['scale']>0 else None,
+            'Scan Line Period (s)':speed['line_period'] if speed['line_period'] is not None and speed['line_period']>0 else None,
+            'Speed QC':speed['qc'],'Speed Method':speed['method']}
+
+
+def lineal_density(flux,speed_mm_s):
+    """Derived RBCs/mm from same-interval RBCs/s and positive apparent mm/s."""
+    flux,speed=finite_number(flux),finite_number(speed_mm_s)
+    if flux is None or flux<0 or speed is None or speed<=0:
+        return None
+    density=flux/speed
+    return density if math.isfinite(density) else None
+
+
 def result_row(rec):
     peaks = sorted(rec['peaks'])
-    duration, period, scale, length = rec['meta']
-    flux = len(peaks) / duration if duration > 0 else None
-    tangent = abs(math.tan(math.radians(rec['angle'])))
-    velocity = scale / period / tangent if scale > 0 and period > 0 and tangent > .001 else None
+    duration,period,scale,length=(finite_number(v) for v in rec['meta'])
+    flux = len(peaks) / duration if duration is not None and duration > 0 else None
+    velocity = speed_measurement(rec)['um_s']
     gaps = [b-a for a,b in zip(peaks, peaks[1:])]
     mean = sum(gaps)/len(gaps) if gaps else 0
     cv = (sum((g-mean)**2 for g in gaps)/len(gaps))**.5 / mean if len(peaks)>=3 and mean>0 else None
-    return {'Image':rec['image'], 'RBC Count':len(peaks), 'Duration (s)':duration, 'Angle (deg)':rec['angle'], 'Flux (RBCs/s)':flux, 'Velocity (um/s)':velocity, 'Lineal Density (RBCs/um)':flux/velocity if velocity and flux is not None else None, 'Inter-RBC CV':cv, 'Scan Rate (lines/s)':1/period if period>0 else None, 'Scale (um/px)':scale if scale>0 else None, 'QC Flag':rec.get('qc', 'OK'), 'Reviewed':rec['reviewed'], 'Automatic Count':len(rec['automatic_peaks']), 'Duration Source':rec.get('duration_source', '')}
+    return {'Image':rec['image'], 'RBC Count':len(peaks), 'Duration (s)':duration, 'Angle (deg)':finite_number(rec['angle']), 'Flux (RBCs/s)':flux, 'Velocity (um/s)':velocity, 'Lineal Density (RBCs/um)':flux/velocity if velocity and flux is not None else None, 'Inter-RBC CV':cv, 'Scan Rate (lines/s)':1/period if period is not None and period>0 else None, 'Scale (um/px)':scale if scale is not None and scale>0 else None, 'QC Flag':rec.get('qc', 'OK'), 'Reviewed':rec['reviewed'], 'Automatic Count':len(rec['automatic_peaks']), 'Duration Source':rec.get('duration_source', ''), **speed_columns(rec)}
 
 
 def save_session(records, output):
@@ -194,13 +272,14 @@ def final_rows(records):
     rows = []
     for rec in sorted(records, key=lambda r: natural_key(r['image'])):
         original, final = Counter(rec['automatic_peaks']), Counter(rec['peaks'])
-        duration = rec['meta'][0]
+        duration = finite_number(rec['meta'][0])
         rows.append({'Image': rec['image'], 'Automatic Count': sum(original.values()),
                      'Lines Added': sum((final-original).values()),
                      'Lines Removed': sum((original-final).values()),
                      'Final RBC Count': sum(final.values()), 'Frame Period (s)': duration,
-                     'Final Flux (RBCs/s)': sum(final.values())/duration if duration > 0 else None,
-                     'Reviewed': rec['reviewed']})
+                     'Final Flux (RBCs/s)': sum(final.values())/duration if duration is not None and duration > 0 else None,
+                     'Reviewed': rec['reviewed'], **speed_columns(rec)})
+        rows[-1]['Lineal Density (RBCs/mm)']=lineal_density(rows[-1]['Final Flux (RBCs/s)'],rows[-1]['Apparent RBC Speed (mm/s)'])
     return rows
 
 
@@ -218,7 +297,9 @@ def export_final_results(records, output):
     temp.replace(csv_path)
     ordered = sorted(records, key=lambda r: natural_key(r['image']))
     headers = ['Line scan #', '# of lines', 'pixels/line', 'line scan period (s)',
-               'total time (s)', '# of RBCs', '# RBCs/s']
+               'total time (s)', '# of RBCs', '# RBCs/s',
+               'Apparent RBC speed (mm/s)', 'Angle (deg)', 'Scale (um/px)', 'Speed QC',
+               'Lineal density (RBCs/mm)']
     table = [[], headers]
     preview_indices = {id(rec): i for i, rec in enumerate(records)}
     for index, rec in enumerate(ordered, 1):
@@ -231,14 +312,36 @@ def export_final_results(records, output):
             from PIL import Image
             with Image.open(preview) as image:
                 width, height = image.size
-        duration, line_period = rec['meta'][:2]
+        duration,line_period=(finite_number(v) for v in rec['meta'][:2])
         count = len(rec['peaks'])
         number = index + 2
-        flux = ('formula', f'F{number}/E{number}', count/duration) if duration > 0 else None
-        table.append([scan, height, width, line_period if line_period > 0 else None,
-                      duration if duration > 0 else None, count, flux])
+        flux = ('formula', f'F{number}/E{number}', count/duration) if duration is not None and duration > 0 else None
+        speed=speed_measurement(rec)
+        speed_cell=('formula',f'J{number}/(1000*D{number}*ABS(TAN(RADIANS(I{number}))))',speed['mm_s']) if speed['mm_s'] is not None else None
+        density=rows[index-1]['Lineal Density (RBCs/mm)']
+        density_cell=('formula',f'G{number}/H{number}',density) if density is not None else None
+        table.append([scan, height, width, line_period if line_period is not None and line_period > 0 else None,
+                      duration if duration is not None and duration > 0 else None, count, flux, speed_cell,
+                      speed['angle'],speed['scale'] if speed['scale'] is not None and speed['scale']>0 else None,speed['qc'],density_cell])
     sheets = [('Results', table, 2),
-              ('Review Details', [list(rows[0])] + [list(row.values()) for row in rows], 1)]
+              ('Review Details', [list(rows[0])] + [list(row.values()) for row in rows], 1),
+              ('Measurement Notes', [
+                  ['Item','Explanation'],
+                  ['Speed formula','Speed (mm/s) = scale (um/pixel) / (1000 * scan line period (s/row) * abs(tan(angle)))'],
+                  ['Lineal density','Derived density (RBCs/mm) = reviewed flux (RBCs/s) / apparent speed (mm/s). Uses the same image interval and inherits Speed QC. N/A when flux or speed is unavailable or speed is nonpositive.'],
+                  ['Density units','RBCs/mm = 1000 times RBCs/um. Count corrections update flux and density; they do not refit the speed angle. This is an interval-level derived estimate.'],
+                  ['Angle convention','Streak angle measured from horizontal in original pixel coordinates; x=space, y=time.'],
+                  ['Method',SPEED_METHOD],
+                  ['Units/sign','Unsigned speed magnitude, not signed flow direction; the legacy Velocity (um/s) column is 1000 times mm/s.'],
+                  ['Calibration','Spatial scale must describe distance along the scan. Line period is time between successive image rows, including flyback; frame duration is for flux.'],
+                  ['Validity','N/A for missing/nonfinite/nonpositive scale or line period, invalid/horizontal angles, no detections or blank images.'],
+                  ['Review thresholds','Angles <=2 degrees or >=79 degrees are heuristic review flags, not statistical confidence estimates. The supplied detector searches approximately +/-80 degrees.'],
+                  ['Limitations','One fitted angle per image; not a time-resolved velocity trace. Stalls, curved streaks, changing speed and scanner-motion bias require further validation.'],
+                  ['Review','Manual addition/removal of lines updates counts and flux; it does not refit the speed angle. OK means basic checks passed, not independent validation.'],
+                  ['Kleinfeld et al. 1998','https://doi.org/10.1073/pnas.95.26.15741'],
+                  ['Drew et al. 2010','https://doi.org/10.1007/s10827-009-0159-1'],
+                  ['Chaigneau et al. 2019','https://doi.org/10.3389/fnins.2019.00644'],
+              ],1)]
     path = output / 'RBC_Final_Results.xlsx'
     _write_workbook(path, sheets)
     return path
@@ -269,11 +372,12 @@ def _write_workbook(path, sheets):
                         text = escape('N/A' if value is None else str(value))
                         cells.append(f'<c r="{address}" t="inlineStr"><is><t>{text}</t></is></c>')
                 xml_rows.append(f'<row r="{number}">'+''.join(cells)+'</row>')
-            first_width = 65 if name == 'Review Details' else 25
+            first_width = 65 if name == 'Review Details' else 30 if name == 'Measurement Notes' else 25
+            other_width = 100 if name == 'Measurement Notes' else 23
             worksheet = (f'<worksheet xmlns="{ns}"><sheetViews><sheetView workbookViewId="0">'
                          f'<pane ySplit="{header_row}" topLeftCell="A{header_row+1}" activePane="bottomLeft" state="frozen"/>'
                          f'</sheetView></sheetViews><cols><col min="1" max="1" width="{first_width}" customWidth="1"/>'
-                         f'<col min="2" max="{columns}" width="23" customWidth="1"/></cols><sheetData>'
+                         f'<col min="2" max="{columns}" width="{other_width}" customWidth="1"/></cols><sheetData>'
                          + ''.join(xml_rows) + f'</sheetData><autoFilter ref="A{header_row}:{chr(64+columns)}{len(table)}"/></worksheet>')
             target = f'worksheets/sheet{sheet_index}.xml'
             archive.writestr('xl/'+target, worksheet)
