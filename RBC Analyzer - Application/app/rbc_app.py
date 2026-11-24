@@ -187,6 +187,86 @@ class OceanSurface(tk.Canvas):
         self.tag_lower('ocean')
 
 
+def decode_touchpad_delta(raw):
+    """Tk 8.7/9 packs signed X and Y pixel deltas into one 32-bit value."""
+    value=int(raw)&0xffffffff
+    x,y=(value>>16)&0xffff,value&0xffff
+    return (x-0x10000 if x&0x8000 else x,
+            y-0x10000 if y&0x8000 else y)
+
+
+def wheel_pixels(event,platform=None,precise=False):
+    """Return viewport movement in pixels; positive values move right/down."""
+    platform=platform or sys.platform
+    raw=getattr(event,'delta',0) or 0
+    if precise:
+        try:
+            x,y=decode_touchpad_delta(raw)
+        except (TypeError,ValueError,OverflowError):
+            return 0.0,0.0
+        dx,dy=-float(x),-float(y)
+    else:
+        button=getattr(event,'num',None)
+        if button in (4,5,6,7):
+            dx=(-48.0 if button==6 else 48.0) if button in (6,7) else 0.0
+            dy=(-48.0 if button==4 else 48.0) if button in (4,5) else 0.0
+        else:
+            try:
+                delta=float(raw)
+            except (TypeError,ValueError,OverflowError):
+                return 0.0,0.0
+            if not math.isfinite(delta) or delta==0:
+                return 0.0,0.0
+            # Older Aqua uses small deltas; Tk 9 and Windows use 120/notch.
+            dy=-delta*12 if platform=='darwin' and abs(delta)<120 else -delta/120*48
+            dx=0.0
+    if getattr(event,'state',0)&0x1:
+        dx,dy=dy,dx
+    return dx,dy
+
+
+class PixelScrollAccumulator:
+    """Retain subpixel deltas rather than rounding every gentle gesture to zero."""
+    def __init__(self):
+        self.x=self.y=0.0
+
+    def take(self,dx,dy):
+        self.x+=dx
+        self.y+=dy
+        x,y=math.trunc(self.x),math.trunc(self.y)
+        self.x-=x
+        self.y-=y
+        return x,y
+
+
+def scroll_canvas_pixels(canvas,dx,dy):
+    region=canvas.tk.splitlist(canvas.cget('scrollregion'))
+    if len(region)!=4:
+        return
+    left,top,right,bottom=map(float,region)
+    if dx and right>left:
+        canvas.xview_moveto(canvas.xview()[0]+dx/(right-left))
+    if dy and bottom>top:
+        canvas.yview_moveto(canvas.yview()[0]+dy/(bottom-top))
+
+
+def bind_scroll_events(widget,callback):
+    for sequence in ('<MouseWheel>','<Shift-MouseWheel>',
+                     '<Button-4>','<Button-5>','<Button-6>','<Button-7>',
+                     '<Shift-Button-4>','<Shift-Button-5>'):
+        try:
+            widget.bind(sequence,callback)
+        except tk.TclError:
+            if sequence not in ('<Button-6>','<Button-7>'):
+                raise
+    # Older Tk does not recognize this event name. Keep legacy mice working there.
+    for sequence in ('<TouchpadScroll>','<Shift-TouchpadScroll>'):
+        try:
+            widget.bind(sequence,lambda event:callback(event,precise=True))
+        except tk.TclError:
+            pass
+
+
 class OverlayLog(OceanSurface):
     """Borderless, scrollable log text with the scene visible between lines."""
     def __init__(self,parent):
@@ -196,9 +276,8 @@ class OverlayLog(OceanSurface):
         self.configure(height=82,takefocus=True)
         self.bind('<Configure>',lambda event:self.render_log())
         self.bind('<Button-1>',lambda event:self.focus_set())
-        self.bind('<MouseWheel>',self.scroll_log)
-        self.bind('<Button-4>',lambda event:self.scroll_by(3))
-        self.bind('<Button-5>',lambda event:self.scroll_by(-3))
+        self.scroll_remainder=0.0
+        bind_scroll_events(self,self.scroll_log)
         for key in ('Control-c','Command-c'):
             self.bind('<'+key+'>',lambda event:self.copy_log())
         menu=tk.Menu(self,tearoff=False)
@@ -221,9 +300,14 @@ class OverlayLog(OceanSurface):
         self.render_log()
         return 'break'
 
-    def scroll_log(self,event):
-        if event.delta:
-            return self.scroll_by(3 if event.delta>0 else -3)
+    def scroll_log(self,event,precise=False):
+        _,dy=wheel_pixels(event,precise=precise)
+        self.scroll_remainder-=dy/max(1,getattr(self,'line_height',18))
+        lines=math.trunc(self.scroll_remainder)
+        self.scroll_remainder-=lines
+        if lines:
+            self.scroll_by(lines)
+        return 'break'
 
     def clear_ocean(self,background,foreground):
         super().clear_ocean(background,foreground)
@@ -241,6 +325,7 @@ class OverlayLog(OceanSurface):
                  replace_whitespace=False,drop_whitespace=False) or [''])]
         self.wrapped_count=len(wrapped)
         step=face.metrics('linespace')+2
+        self.line_height=step
         capacity=max(1,(self.winfo_height()-6)//step)
         self.offset=min(self.offset,max(0,len(wrapped)-capacity))
         end=len(wrapped)-self.offset
@@ -981,8 +1066,7 @@ class App:
         widget.bindtags((self.shortcut_tag,) + widget.bindtags())
         # Widget bindings run before class/toplevel bindings. Returning "break"
         # in wheel() scrolls exactly once, including over buttons and scrollbars.
-        for sequence in ('<MouseWheel>', '<Button-4>', '<Button-5>'):
-            widget.bind(sequence, self.wheel)
+        bind_scroll_events(widget,self.wheel)
         for child in widget.winfo_children():
             self.bind_editor_scroll(child)
 
@@ -1032,17 +1116,30 @@ class App:
             self.zoom(factor)
         return 'break'
 
-    def wheel(self, event):
+    def wheel(self,event,precise=False):
         if not self.records or self.busy:
             return 'break'
-        delta = getattr(event, 'delta', 0)
-        direction = -1 if getattr(event, 'num', None) == 4 or delta > 0 else 1
-        if event.state & 0x4:
-            self.zoom(1.2 if direction < 0 else 1/1.2)
+        dx,dy=wheel_pixels(event,precise=precise)
+        if not dx and not dy:
+            return 'break'
+        if getattr(event,'state',0)&0x4:
+            self.wheel_zoom_pending=getattr(self,'wheel_zoom_pending',0.0)+(dy or dx)
+            if getattr(self,'wheel_zoom_timer',None) is None:
+                self.wheel_zoom_timer=self.root.after(30,self.flush_wheel_zoom)
         else:
-            steps = max(1, int(abs(delta)/120)) if abs(delta) >= 120 else max(1, int(abs(delta)))
-            self.canvas.yview_scroll(direction * steps, 'units')
+            if not hasattr(self,'wheel_accumulator'):
+                self.wheel_accumulator=PixelScrollAccumulator()
+            dx,dy=self.wheel_accumulator.take(dx,dy)
+            scroll_canvas_pixels(self.canvas,dx,dy)
         return 'break'
+
+    def flush_wheel_zoom(self):
+        self.wheel_zoom_timer=None
+        pixels=getattr(self,'wheel_zoom_pending',0.0)
+        self.wheel_zoom_pending=0.0
+        if self.records and not self.busy and pixels:
+            exponent=max(-5,min(5,-pixels/48))
+            self.zoom(1.2**exponent)
 
     def choose_source(self):
         value = filedialog.askdirectory(title='Choose raw linescan experiment folder or collected_ome_tif')
@@ -1212,6 +1309,11 @@ class App:
             messagebox.showerror('Could not open session', str(exc))
 
     def load(self):
+        if getattr(self,'wheel_zoom_timer',None) is not None:
+            self.root.after_cancel(self.wheel_zoom_timer)
+            self.wheel_zoom_timer=None
+        self.wheel_zoom_pending=0.0
+        self.wheel_accumulator=PixelScrollAccumulator()
         from PIL import Image
         with Image.open(self.output / 'previews' / f'{self.index}.png') as image:
             self.image = image.convert('RGB')

@@ -171,3 +171,9 @@ References: [Kleinfeld et al. (1998)](https://doi.org/10.1073/pnas.95.26.15741),
 The editor now shows **Lineal density (RBCs/mm)**, calculated as reviewed RBC flux (RBCs/s) divided by apparent RBC speed (mm/s) for the same image. It updates when lines are added or removed. Final CSVs and both Excel result tables include **Lineal Density (RBCs/mm)**; the Excel Results sheet includes a formula and cached value.
 
 Density is a derived interval-level estimate and inherits the speed calibration and **Speed QC** limitations. It is **N/A** when flux or speed is unavailable or speed is nonpositive; stalled flow cannot be assessed by dividing flux by speed. The working CSV's existing RBCs/um column remains available; multiply by 1000 to obtain RBCs/mm. Reopen an existing session and save to refresh its output columns; final exports require all images to be reviewed.
+
+## Mouse and trackpad scrolling
+
+The editor supports small macOS wheel deltas, standard mouse notches, and the separate high-resolution `TouchpadScroll` events available in newer Tk versions. Apple Magic Mouse/trackpad gestures and ordinary mice use pixel-based panning; fractional motion accumulates rather than being discarded. Sideways gestures or **Shift + wheel** pan horizontally, and **Ctrl + wheel** zooms in small grouped updates. These bindings work over the editor controls as well as the image. The text log also supports high-resolution vertical scrolling. Older Tk versions fall back to the wheel events they support.
+
+Implementation reference: [Tk bind documentation](https://www.tcl-lang.org/man/tcl/TkCmd/bind.html), including the signed X/Y deltas in high-resolution scroll events. Tested with synthetic normal and high-resolution events; physical mouse behavior should be checked on the recipient computer.

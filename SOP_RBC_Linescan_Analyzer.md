@@ -44,7 +44,7 @@ Check whether the red lines follow the RBC streaks and whether any detections ar
 | Add a missing detection | Select **Add / remove RBC lines**, then left-click the streak. |
 | Remove an extra detection | Right-click near the line; Control-click also works on Mac. |
 | Move around the image | Select **Pan image** and drag, or hold Space while dragging. |
-| Zoom / scroll | Use the zoom buttons or `+` / `−`; use the mouse wheel to scroll. |
+| Zoom / scroll | Use the zoom buttons or `+` / `−`; use the mouse wheel or Magic Mouse/trackpad gesture to scroll. Ctrl + wheel zooms; Shift + wheel or a sideways gesture pans horizontally. |
 | Improve visibility | Adjust **Brightness / Contrast**. This changes the display only. |
 | Undo an edit | Click **Undo**. |
 | Start counting from zero | Click **Clear, edit manually**, then add a line for each RBC streak. |
