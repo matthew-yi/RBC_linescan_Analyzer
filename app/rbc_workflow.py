@@ -1,6 +1,7 @@
 """Shared collection, Fiji bridge, and review persistence for the desktop app."""
 from __future__ import annotations
 import csv
+from datetime import datetime, timedelta
 from collections import Counter
 import hashlib
 import json
@@ -17,6 +18,65 @@ from extract_linescan_periods_batch_v2 import extract_frame_level_values, sort_r
 
 def natural_key(value):
     return tuple((0, int(p)) if p.isdigit() else (1, p.lower()) for p in re.split(r'(\d+)', str(value)))
+
+
+def acquisition_metadata(root, image):
+    """Read acquisition clock from PrairieView XML, never filesystem timestamps.
+
+    PrairieView dates are month/day/year. No timezone is supplied by these files.
+    Sequence time is more precise than PVScan date; relative time locates frames.
+    """
+    result = {'acquisition_date': '', 'acquisition_time': ''}
+    raw = root.get('date', '').strip()
+    start = None
+    for fmt in ('%m/%d/%Y %I:%M:%S %p', '%m/%d/%Y %H:%M:%S', '%Y-%m-%dT%H:%M:%S'):
+        try:
+            start = datetime.strptime(raw, fmt)
+            break
+        except ValueError:
+            pass
+    if start is None:
+        return result
+    match = re.search(r'_Cycle(\d+)_Ch\d+_(\d+)', image)
+    sequences = [n for n in root.iter() if local_name(n.tag) == 'Sequence']
+    if match:
+        sequences = [n for n in sequences if n.get('cycle', '').isdigit() and int(n.get('cycle')) == int(match[1])]
+    if len(sequences) == 1:
+        seq = sequences[0]
+        raw_time = seq.get('time', '').strip()
+        if raw_time:
+            try:
+                start = datetime.combine(start.date(), datetime.fromisoformat('2000-01-01T' + raw_time).time())
+            except ValueError:
+                pass
+        frames = [n for n in seq if local_name(n.tag) == 'Frame']
+        selected = [n for n in frames if match and n.get('index', '').isdigit() and int(n.get('index')) == int(match[2])]
+        if len(selected) == 1 and frames:
+            try:
+                offset = float(selected[0].get('relativeTime', '0')) - float(frames[0].get('relativeTime', '0'))
+                if math.isfinite(offset) and offset >= 0:
+                    start += timedelta(seconds=offset)
+            except (ValueError, OverflowError):
+                pass
+    result.update(acquisition_date=start.date().isoformat(), acquisition_time=start.time().isoformat())
+    return result
+
+
+def restore_acquisition_metadata(records, output):
+    """Backfill older sessions from their portable collected XML copies."""
+    for rec in records:
+        if rec.get('acquisition_date') and rec.get('acquisition_time'):
+            continue
+        xml = Path(output) / 'collected_xml' / (rec['image'].split('_Cycle')[0] + '.xml')
+        try:
+            rec.update(acquisition_metadata(ET.parse(xml).getroot(), rec['image']))
+        except (OSError, ET.ParseError):
+            pass
+
+
+def acquisition_columns(rec):
+    return {'Acquisition Date': rec.get('acquisition_date') or 'N/A',
+            'Acquisition Time': rec.get('acquisition_time') or 'N/A'}
 
 
 def prepare(source: Path, output: Path, log=print):
@@ -57,10 +117,12 @@ def prepare(source: Path, output: Path, log=print):
         if image.parent.name == 'collected_ome_tif':
             candidates.append(image.parent.parent / 'collected_xml' / (scan_base + '.xml'))
         xml = next((p for p in candidates if p.exists()), None)
+        acquired = {}
         meta = [-1.0] * 4
         if xml:
             try:
                 tree = ET.parse(xml)
+                acquired = acquisition_metadata(tree.getroot(), image.name)
                 frames = [f for s in tree.getroot().iter() if local_name(s.tag) == 'Sequence' for f in list(s) if local_name(f.tag) == 'Frame']
                 match = re.search(r'_Cycle(\d+)_Ch\d+_(\d+)', image.name)
                 if match:
@@ -95,6 +157,7 @@ def prepare(source: Path, output: Path, log=print):
                 except ValueError as exc:
                     log(str(exc))
         record = dict(image=name, source=str(collected_sources.get(image, image)), meta=meta, angle=0, peaks=[], automatic_peaks=[], reviewed=False)
+        record.update(acquired)
         records.append(record)
     for src in files:
         if src.name.lower().endswith('ch3source.tif'):
@@ -248,6 +311,7 @@ def result_row(rec):
 
 
 def save_session(records, output):
+    restore_acquisition_metadata(records, output)
     path = output / 'session.json'
     temp = path.with_suffix('.tmp')
     temp.write_text(json.dumps(records, indent=2))
@@ -279,6 +343,7 @@ def final_rows(records):
                      'Final RBC Count': sum(final.values()), 'Frame Period (s)': duration,
                      'Final Flux (RBCs/s)': sum(final.values())/duration if duration is not None and duration > 0 else None,
                      'Reviewed': rec['reviewed'], **speed_columns(rec)})
+        rows[-1].update(acquisition_columns(rec))
         rows[-1]['Lineal Density (RBCs/mm)']=lineal_density(rows[-1]['Final Flux (RBCs/s)'],rows[-1]['Apparent RBC Speed (mm/s)'])
     return rows
 
@@ -287,6 +352,7 @@ def export_final_results(records, output):
     """Write final counts and timing as CSV and a native Excel workbook."""
     if not records or not all(r['reviewed'] for r in records):
         raise ValueError('Review every image before exporting final results.')
+    restore_acquisition_metadata(records, output)
     rows = final_rows(records)
     csv_path = output / 'RBC_Final_Results.csv'
     temp = csv_path.with_suffix('.tmp')
@@ -299,7 +365,7 @@ def export_final_results(records, output):
     headers = ['Line scan #', '# of lines', 'pixels/line', 'line scan period (s)',
                'total time (s)', '# of RBCs', '# RBCs/s',
                'Apparent RBC speed (mm/s)', 'Angle (deg)', 'Scale (um/px)', 'Speed QC',
-               'Lineal density (RBCs/mm)']
+               'Lineal density (RBCs/mm)', 'Acquisition Date', 'Acquisition Time']
     table = [[], headers]
     preview_indices = {id(rec): i for i, rec in enumerate(records)}
     for index, rec in enumerate(ordered, 1):
@@ -322,11 +388,12 @@ def export_final_results(records, output):
         density_cell=('formula',f'G{number}/H{number}',density) if density is not None else None
         table.append([scan, height, width, line_period if line_period is not None and line_period > 0 else None,
                       duration if duration is not None and duration > 0 else None, count, flux, speed_cell,
-                      speed['angle'],speed['scale'] if speed['scale'] is not None and speed['scale']>0 else None,speed['qc'],density_cell])
+                      speed['angle'],speed['scale'] if speed['scale'] is not None and speed['scale']>0 else None,speed['qc'],density_cell, *acquisition_columns(rec).values()])
     sheets = [('Results', table, 2),
               ('Review Details', [list(rows[0])] + [list(row.values()) for row in rows], 1),
               ('Measurement Notes', [
                   ['Item','Explanation'],
+                  ['Acquisition date/time','Instrument clock from PrairieView XML: date YYYY-MM-DD, time HH:MM:SS with available subsecond precision. Sequence time plus frame relative offset where available; PVScan date/time is the fallback. Timezone is unspecified. N/A means metadata is unavailable or unreadable.'],
                   ['Speed formula','Speed (mm/s) = scale (um/pixel) / (1000 * scan line period (s/row) * abs(tan(angle)))'],
                   ['Lineal density','Derived density (RBCs/mm) = reviewed flux (RBCs/s) / apparent speed (mm/s). Uses the same image interval and inherits Speed QC. N/A when flux or speed is unavailable or speed is nonpositive.'],
                   ['Density units','RBCs/mm = 1000 times RBCs/um. Count corrections update flux and density; they do not refit the speed angle. This is an interval-level derived estimate.'],

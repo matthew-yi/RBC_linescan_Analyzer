@@ -14,7 +14,7 @@ from datetime import datetime
 from contextlib import ExitStack
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
-from rbc_workflow import prepare, build_macro, import_detections, save_session, speed_measurement, streak_slope, lineal_density
+from rbc_workflow import prepare, build_macro, import_detections, save_session, speed_measurement, streak_slope, lineal_density, restore_acquisition_metadata
 
 
 def create_run_folder(source):
@@ -965,6 +965,7 @@ class App:
         self.editor.protocol('WM_DELETE_WINDOW', self.close_editor)
         self.editor_status = tk.StringVar(value='')
         self.measurements = tk.StringVar(value='')
+        self.acquisition_label = tk.StringVar(value='')
         self.tool = tk.StringVar(value='add')
         self._space_pan = False
         self.shortcut_tag = f'RBCEditorKeys{id(self)}'
@@ -977,6 +978,7 @@ class App:
         self.review_buttons = []
         sidebar = self.surface(self.editor, padding=12, width=200)
         sidebar.pack(side='right', fill='y')
+        self.surface(sidebar, label=True, textvariable=self.acquisition_label).pack(anchor='w', pady=(0, 8))
         self.surface(sidebar, label=True, text='LINESCAN TOOLS', font=('TkDefaultFont', 11, 'bold')).pack(anchor='w', pady=(0, 8))
         self.surface(sidebar, label=True, textvariable=self.measurements, justify='left', wraplength=230).pack(anchor='w', pady=(0, 4))
         ttk.Button(sidebar,text='Speed / calibration details',command=self.show_speed_details).pack(fill='x',pady=(0,2))
@@ -1301,6 +1303,7 @@ class App:
                 for key in ('image', 'peaks', 'automatic_peaks', 'meta', 'angle', 'reviewed'):
                     rec[key]
             if self.records and not self.save(): return
+            restore_acquisition_metadata(records, output)
             self.records, self.output = records, output
             self.index = next((i for i,r in enumerate(records) if not r['reviewed']), 0)
             self.set_busy(False)
@@ -1381,6 +1384,7 @@ class App:
         self.canvas.configure(scrollregion=(0,0,max(w+24,self.canvas.winfo_width()),max(h,self.canvas.winfo_height())))
         reviewed = sum(r['reviewed'] for r in self.records)
         self.editor_status.set(f'{self.index+1}/{len(self.records)} • {self.scale:.0%} • {reviewed} reviewed')
+        self.acquisition_label.set(f'Acquired: {rec.get("acquisition_date") or "N/A"}\nTime: {rec.get("acquisition_time") or "N/A"}')
         duration = rec['meta'][0]
         flux = f'{len(rec["peaks"])/duration:.2f}' if duration > 0 else 'N/A'
         speed=speed_measurement(rec)

@@ -1,86 +1,85 @@
-# SOP: RBC Linescan Analyzer
+# RBC Linescan Analyzer — Simple SOP
 
-**Purpose:** Batch-analyze linescans, check the detected RBC lines, and export corrected counts and flux.
+## 1. Set up once
 
-## 1. Set up the computer — once
+1. Unzip **RBC Analyzer - Application.zip**. Keep everything in the extracted folder together.
+2. Install **Python 3.10 or newer** from [python.org](https://www.python.org/downloads/) and **Fiji** from [fiji.sc](https://fiji.sc/).
+3. Open **First Time Setup.command** on Mac or **First Time Setup.bat** on Windows.
+4. Stay connected to the internet and wait for **Python setup complete**.
 
-1. Extract **RBC Analyzer - Application.zip**. Keep the extracted folder and all its contents together.
-2. Install **Python 3.10 or newer with Tk support** from [python.org](https://www.python.org/downloads/) and **Fiji** from [fiji.sc](https://fiji.sc/).
-3. In the extracted application folder, run the setup file for your computer:
+Already set up on this computer? Skip to step 2.
 
-   | Mac | Windows |
-   | --- | --- |
-   | `First Time Setup.command` | `First Time Setup.bat` |
+## 2. Open the app and choose your images
 
-4. Keep the computer connected to the internet during setup. Wait for **Python setup complete**. If setup reports an error, resolve it before continuing.
+1. Open **Launch RBC Analyzer.command** on Mac or **Launch RBC Analyzer.bat** on Windows.
+2. Beside **Original scan folder**, click **Browse…**.
+3. Select the experiment folder containing your numbered scan folders. Keep the original Ch3 OME TIFF images and their matching XML files together.
 
-Run setup again when moving the application to a different computer. Do not copy another computer’s `.venv` as a substitute for setup.
+**Example:** For the sample data, select **Ag8 Baseline → L4 Line scans Baseline**. You do not need to collect or sort the files yourself.
 
-## 2. Prepare the images
+## 3. Check the settings and run
 
-- Keep each scan’s original **Ch3 OME TIFF** and matching **XML** together in their numbered experiment subfolders.
-- Each input must be a **single 2D grayscale linescan**, with position across columns and time down rows. Split multi-plane images before analysis.
-- Select the original experiment folder containing these subfolders; the application collects and organizes the files automatically.
-
-## 3. Run the batch
-
-1. Open **Launch RBC Analyzer.command** (Mac) or **Launch RBC Analyzer.bat** (Windows).
-2. Next to **Original scan folder**, click **Browse…** and select your experiment folder.
-3. Check the **Fiji executable**. Use Browse if necessary:
-   - Mac: typically `/Applications/Fiji.app/Contents/MacOS/ImageJ-macosx`.
-   - Windows: select `ImageJ-win64.exe` inside the Fiji folder.
-4. Set **Fallback duration** to the known scan duration in **seconds**. It is used only when XML frame timing is unavailable; do not leave a guessed value for scans lacking timing metadata.
-5. Start with **Simultaneous images = 2**. Use **1** if the computer struggles or you prefer sequential processing.
-6. Click **Run entire folder**. The themed indicator shows activity during collection and actual progress during analysis. Wait for analysis to finish; the linescan editor opens automatically. Do not close the application during analysis.
-
-The application creates a new **`<experiment> - RBC Analysis - <date and time>`** folder beside the selected experiment folder. Original inputs are preserved.
-
-## 4. Review every image
-
-Check whether the red lines follow the RBC streaks and whether any detections are missing or duplicated. Pay extra attention to images showing a QC flag. The editor also shows apparent RBC speed in mm/s and derived lineal density in RBCs/mm; click **Speed / calibration details** to inspect the angle, spatial scale, line period, and full Speed QC reasons.
-
-| Task | Action |
+| Setting | What to do |
 | --- | --- |
-| Add a missing detection | Select **Add / remove RBC lines**, then left-click the streak. |
-| Remove an extra detection | Right-click near the line; Control-click also works on Mac. |
-| Move around the image | Select **Pan image** and drag, or hold Space while dragging. |
-| Zoom / scroll | Use the zoom buttons or `+` / `−`; use the mouse wheel or Magic Mouse/trackpad gesture to scroll. Ctrl + wheel zooms; Shift + wheel or a sideways gesture pans horizontally. |
-| Improve visibility | Adjust **Brightness / Contrast**. This changes the display only. |
-| Undo an edit | Click **Undo**. |
-| Start counting from zero | Click **Clear, edit manually**, then add a line for each RBC streak. |
-| Restore automatic detections | Click **Revert to original**. |
+| **Fiji executable** | Choose the Fiji program. On Mac, usually `/Applications/Fiji.app/Contents/MacOS/ImageJ-macosx`. On Windows, choose `ImageJ-win64.exe` inside the Fiji folder. |
+| **Fallback duration (seconds)** | Used only if scan timing is missing. Enter the actual scan duration if known; do not guess when metadata is missing. |
+| **Simultaneous images** | Start with **2**. Use **1** if your computer slows down. |
+| **Appearance** | Pick any theme you like. It does not change the results. |
 
-New lines use the detected angle. After checking an image, click **Save / Next**. This saves the corrected annotation and measurements and advances to the next image. Use **Previous** to revisit an image. Save periodically during long edits.
+Click **Run entire folder** and wait. Leave the app open. The editor opens automatically when analysis finishes.
 
-**Appearance** is optional: Standard, Arasaka, Ocean, Seattle, Seattle Rain, and Tokyo affect the interface only, not the analysis or exports.
+## 4. Check each image
 
-## 5. Finish and collect the results
+The red lines mark the RBC streaks the app counted. Check the entire image from top to bottom. Each RBC streak should have one red line: add missing lines and remove extra ones.
 
-1. Review all images, then click **Finish / export**. If any image remains unreviewed, the application opens it first.
-2. In the run folder, find:
-   - **`RBC_Final_Results.xlsx`** — final results workbook.
-   - **`RBC_Final_Results.csv`** — detailed final count/edit table.
-   - **`RBC_Annotated/`** — saved annotated TIFF images.
-3. Check the final counts and frame times before using the results. Also check **Apparent RBC speed (mm/s)**, **Lineal density (RBCs/mm)**, and **Speed QC** in Excel. Read the **Measurement Notes** sheet for the formula, calibration requirements, and limitations.
+Select **Add / remove RBC lines**, then:
 
-**Flux (RBCs/s) = final RBC count ÷ frame period (seconds).** The exported flux already includes this calculation; do not divide it by frame period again.
+| What you want to do | How |
+| --- | --- |
+| Add a missing line | **Left-click** the RBC streak. |
+| Remove an extra line | **Right-click** close to the red line. On Mac, **Control-click** also works. |
+| Undo a mistake | Click **Undo**. |
+| Move down the image | Scroll with your mouse or trackpad. You can also select **Pan image** and drag. |
+| See the whole scan | Click **Fit entire image**. Zoom in again to check details. |
+| Make the image easier to see | Adjust **Brightness / Contrast**. This only changes the display. |
+| Remove all lines and count manually | Click **Clear, edit manually**, then click each streak. |
+| Restore the automatic lines | Click **Revert to original**. This replaces your line edits. |
 
-## 6. Pause or resume
+When the image is correct, click **Save / Next**. Repeat for every image, including images that need no corrections. Use **Previous** to go back.
 
-Click **Save** before stopping. To return later, launch the application, click **Resume saved review…**, and select **`session.json`** inside the run folder. Keep the **entire run folder** together; the session needs its supporting files.
+**Important:** Added lines use the existing fitted angle. If that angle clearly does not follow the streaks, adding more lines will not fix it. Flag that image for further checking before using its measurements.
 
-## Quick troubleshooting
+## 5. Export your results
 
-- **Application does not launch:** run First Time Setup on that computer and check its error message.
-- **No images found:** verify the selected experiment folder and Ch3 OME TIFF files.
-- **Analysis fails:** read the run folder’s **`fiji.log`** and, for parallel runs, the indicated **`fiji_worker_N.log`**.
-- **Computer slows down:** reduce **Simultaneous images**.
-- **Final workbook is missing:** complete and save the review of every image, then click Finish / export.
+1. After checking every image, click **Finish / export**.
+2. If the app takes you to another image, that image still needs review. Check it and click **Save / Next**.
+3. When you see **Review complete**, open the new results folder beside your original experiment folder. Its name includes **RBC Analysis** and the run date/time.
 
-The on-screen log appears as text over the background. Scroll to read earlier messages; right-click (Control-click on Mac) and select **Copy log** to copy all messages.
+Your main files are:
 
-### Interpreting speed
+- **RBC_Final_Results.xlsx** — open this in Excel for the final measurements.
+- **RBC_Final_Results.csv** — the final measurements in CSV format.
+- **RBC_Annotated** — the images with your corrected red lines.
 
-Speed requires a valid spatial scale and scan-line period from the acquisition metadata; frame duration alone is insufficient. **N/A** means speed could not be estimated with valid inputs. **REVIEW** means inspect the fit and calibration before using the estimate. The current value is one unsigned, uncorrected apparent speed per image. Display zoom and count corrections do not refit its angle. Scanner-motion correction and time-resolved velocity are not included.
+The results include RBC count, flux, apparent speed, and derived lineal density. Check any **REVIEW** or **N/A** speed entries before using speed or density. The workbook’s **Measurement Notes** sheet explains these measurements. Count edits update flux and density; they do not refit speed.
 
-**Lineal density (RBCs/mm) = reviewed flux (RBCs/s) ÷ apparent speed (mm/s).** It updates with count edits and inherits Speed QC. N/A indicates that the required speed or flux is unavailable.
+## Stop now and continue later
+
+1. Click **Save** before closing.
+2. Next time, launch the app and click **Resume saved review…**.
+3. Select **session.json** inside that run’s results folder.
+
+Keep the entire results folder together. Use **Resume saved review…** to continue an existing run; **Run entire folder** starts a new run.
+
+## If something goes wrong
+
+| Problem | Try this |
+| --- | --- |
+| App will not open | Run **First Time Setup** on this computer and read any error message. |
+| No images found | Check that you selected the experiment folder containing the original Ch3 OME TIFF files. |
+| Fiji cannot be found | Use **Browse…** beside **Fiji executable** and select the Fiji program. |
+| Computer is struggling | On the next run, set **Simultaneous images** to **1**. |
+| Final Excel file is missing | Review every image, then click **Finish / export**. |
+| Analysis fails | Keep the error message and the run folder’s **fiji.log** or **fiji_worker_N.log** so the problem can be checked. |
+
+**Everyday checklist:** Open app → choose experiment folder → run → check every image → Save / Next → Finish / export → open Excel results.

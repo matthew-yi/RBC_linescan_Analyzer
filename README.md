@@ -193,3 +193,7 @@ Density is a derived interval-level estimate and inherits the speed calibration 
 The editor supports small macOS wheel deltas, standard mouse notches, and the separate high-resolution `TouchpadScroll` events available in newer Tk versions. Apple Magic Mouse/trackpad gestures and ordinary mice use pixel-based panning; fractional motion accumulates rather than being discarded. Sideways gestures or **Shift + wheel** pan horizontally, and **Ctrl + wheel** zooms in small grouped updates. These bindings work over the editor controls as well as the image. The text log also supports high-resolution vertical scrolling. Older Tk versions fall back to the wheel events they support.
 
 Implementation reference: [Tk bind documentation](https://www.tcl-lang.org/man/tcl/TkCmd/bind.html), including the signed X/Y deltas in high-resolution scroll events. Tested with synthetic normal and high-resolution events; physical mouse behavior should be checked on the recipient computer.
+
+## Acquisition date and time
+
+The editor displays the metadata acquisition date and time above LINESCAN TOOLS. Final CSV and Excel results include Acquisition Date (YYYY-MM-DD) and Acquisition Time (24-hour instrument clock, with available fractional seconds). The metadata does not specify a timezone. Missing or unreadable values show N/A. Resume an existing review to load these fields from its collected XML, then save to refresh exports after all images are reviewed.
