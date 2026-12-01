@@ -1,5 +1,7 @@
 # RBC Linescan Analyzer — Simple SOP
 
+**Updated: December 1, 2026**
+
 ## 1. Set up once
 
 1. Unzip **RBC Analyzer - Application.zip**. Keep everything in the extracted folder together.
@@ -13,7 +15,7 @@ Already set up on this computer? Skip to step 2.
 
 1. Open **Launch RBC Analyzer.command** on Mac or **Launch RBC Analyzer.bat** on Windows.
 2. Beside **Original scan folder**, click **Browse…**.
-3. Select the experiment folder containing your numbered scan folders. Keep the original Ch3 OME TIFF images and their matching XML files together.
+3. Select the experiment folder containing your numbered scan folders. Keep the original Ch3 OME TIFF images, matching XML files, and any ENV files together. The ENV files contain extra microscope settings.
 
 **Example:** For the sample data, select **Ag8 Baseline → L4 Line scans Baseline**. You do not need to collect or sort the files yourself.
 
@@ -47,9 +49,36 @@ Select **Add / remove RBC lines**, then:
 
 When the image is correct, click **Save / Next**. Repeat for every image, including images that need no corrections. Use **Previous** to go back.
 
-**Important:** Added lines use the existing fitted angle. If that angle clearly does not follow the streaks, adding more lines will not fix it. Flag that image for further checking before using its measurements.
+**Important:** Added lines use the existing fitted angle. If that angle clearly does not follow the streaks, adding more lines will not fix it. Note the image name for further checking before using its measurements.
 
-## 5. Export your results
+## 5. Choose what appears in the editor
+
+Click **Metadata** below the **Measurement** panel to open the scan information window.
+
+1. Use **Search** to find a measurement or microscope setting by name or value.
+2. Use **Previous page** and **Next page** to browse long lists. Scroll within each page with a mouse, Magic Mouse, trackpad, or the scrollbar.
+3. Turn a field’s **Show** switch on to display it in the editor. Turn it off to hide it.
+4. Click a value to open its full text. You can select and copy that text.
+5. Click **Default fields** to restore the standard display. Close the Metadata window when done.
+
+**Shown by default:** Date, Time, RBC count, Frame period, Flux, Lineal density, and Velocity. Date and time appear above **LINESCAN TOOLS**; the other values appear in the scrollable **Measurement** panel. Double-click a value in that panel to open it in full.
+
+Your display choices apply to all scans in the same run and are remembered when you resume. Showing or hiding a field changes the display only; it does not change calculations or export columns.
+
+| Field | What it means |
+| --- | --- |
+| **Date / Time** | When the microscope acquired the scan. Date is year-month-day. Time uses a 24-hour clock: `14:05:30.250` means 2:05:30 PM plus a quarter-second. No timezone is recorded. |
+| **RBC count** | Number of red lines currently counted. |
+| **Frame period** | Duration of the scan, in seconds. |
+| **Flux** | RBC count divided by scan duration, in RBCs/second. |
+| **Velocity** | Apparent RBC speed from the fitted streak angle, in mm/second. |
+| **Lineal density** | Flux divided by apparent speed, in RBCs/mm. |
+
+The window also contains available XML, ENV, and TIFF metadata. **N/A** or **Not available** means the required value or source could not be read. Raw microscope settings may describe other channels or the overview image; they are not extra validated measurements.
+
+Search for **Speed QC** to check any **REVIEW** or **N/A** speed results. Open the **Speed / calibration notes** tab for formulas and limitations. Count edits update flux and density; they do not refit velocity.
+
+## 6. Export your results
 
 1. After checking every image, click **Finish / export**.
 2. If the app takes you to another image, that image still needs review. Check it and click **Save / Next**.
@@ -61,17 +90,17 @@ Your main files are:
 - **RBC_Final_Results.csv** — the final measurements in CSV format.
 - **RBC_Annotated** — the images with your corrected red lines.
 
-The results include RBC count, flux, apparent speed, and derived lineal density. Check any **REVIEW** or **N/A** speed entries before using speed or density. The workbook’s **Measurement Notes** sheet explains these measurements. Count edits update flux and density; they do not refit speed.
+The results include acquisition date/time, RBC count, flux, apparent speed, and derived lineal density. Check any **REVIEW** or **N/A** speed entries before using speed or density. The workbook’s **Measurement Notes** sheet explains these measurements. Count edits update flux and density; they do not refit speed.
 
-## Stop now and continue later
+## 7. Stop now and continue later
 
 1. Click **Save** before closing.
 2. Next time, launch the app and click **Resume saved review…**.
 3. Select **session.json** inside that run’s results folder.
 
-Keep the entire results folder together. Use **Resume saved review…** to continue an existing run; **Run entire folder** starts a new run.
+Keep the entire results folder together, including `session.json`, `editor_fields.json`, and any `metadata` folder. Your selected display fields and cached metadata are stored there. Use **Resume saved review…** to continue an existing run; **Run entire folder** starts a new run.
 
-## If something goes wrong
+## 8. If something goes wrong
 
 | Problem | Try this |
 | --- | --- |
@@ -80,6 +109,7 @@ Keep the entire results folder together. Use **Resume saved review…** to conti
 | Fiji cannot be found | Use **Browse…** beside **Fiji executable** and select the Fiji program. |
 | Computer is struggling | On the next run, set **Simultaneous images** to **1**. |
 | Final Excel file is missing | Review every image, then click **Finish / export**. |
+| Metadata seems missing | Open **Metadata** and search for the field. Keep matching XML and ENV files with the original scans; older runs may not have every source. |
 | Analysis fails | Keep the error message and the run folder’s **fiji.log** or **fiji_worker_N.log** so the problem can be checked. |
 
 **Everyday checklist:** Open app → choose experiment folder → run → check every image → Save / Next → Finish / export → open Excel results.
