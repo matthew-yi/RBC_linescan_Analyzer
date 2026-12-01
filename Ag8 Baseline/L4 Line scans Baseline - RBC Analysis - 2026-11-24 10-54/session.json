@@ -111,7 +111,9 @@
     ],
     "reviewed": true,
     "duration_source": "frame metadata",
-    "qc": "OK"
+    "qc": "OK",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:30:07.365121"
   },
   {
     "image": "2_LineScan-04102026-1255-8530_Cycle00001_Ch3_000001.ome.tif",
@@ -541,7 +543,9 @@
     ],
     "reviewed": true,
     "duration_source": "frame metadata",
-    "qc": "OK"
+    "qc": "OK",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:30:24.024443"
   },
   {
     "image": "3_LineScan-04102026-1255-8533_Cycle00001_Ch3_000001.ome.tif",
@@ -699,7 +703,9 @@
     ],
     "reviewed": true,
     "duration_source": "frame metadata",
-    "qc": "OK"
+    "qc": "OK",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:30:58.151708"
   },
   {
     "image": "4_LineScan-04102026-1255-8535_Cycle00001_Ch3_000001.ome.tif",
@@ -1015,7 +1021,9 @@
     ],
     "reviewed": true,
     "duration_source": "frame metadata",
-    "qc": "OK"
+    "qc": "OK",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:31:37.283036"
   },
   {
     "image": "5_LineScan-04102026-1255-8536_Cycle00001_Ch3_000001.ome.tif",
@@ -1409,7 +1417,9 @@
     ],
     "reviewed": true,
     "duration_source": "frame metadata",
-    "qc": "OK"
+    "qc": "OK",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:31:58.546507"
   },
   {
     "image": "6_LineScan-04102026-1255-8537_Cycle00001_Ch3_000001.ome.tif",
@@ -1577,7 +1587,9 @@
     ],
     "reviewed": true,
     "duration_source": "frame metadata",
-    "qc": "OK"
+    "qc": "OK",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:32:26.952531"
   },
   {
     "image": "7_LineScan-04102026-1255-8538_Cycle00001_Ch3_000001.ome.tif",
@@ -1717,7 +1729,9 @@
     ],
     "reviewed": true,
     "duration_source": "frame metadata",
-    "qc": "OK"
+    "qc": "OK",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:32:50.546924"
   },
   {
     "image": "8_LineScan-04102026-1255-8539_Cycle00001_Ch3_000001.ome.tif",
@@ -1867,7 +1881,9 @@
     ],
     "reviewed": true,
     "duration_source": "frame metadata",
-    "qc": "OK"
+    "qc": "OK",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:33:10.196568"
   },
   {
     "image": "9_LineScan-04102026-1255-8541_Cycle00001_Ch3_000001.ome.tif",
@@ -1939,7 +1955,9 @@
     ],
     "reviewed": true,
     "duration_source": "frame metadata",
-    "qc": "FLAG (fallback used)"
+    "qc": "FLAG (fallback used)",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:33:37.683469"
   },
   {
     "image": "10_LineScan-04102026-1255-8542_Cycle00001_Ch3_000001.ome.tif",
@@ -2139,7 +2157,9 @@
     ],
     "reviewed": true,
     "duration_source": "frame metadata",
-    "qc": "OK"
+    "qc": "OK",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:34:04.398597"
   },
   {
     "image": "11_LineScan-04102026-1255-8543_Cycle00001_Ch3_000001.ome.tif",
@@ -2341,7 +2361,9 @@
     ],
     "reviewed": true,
     "duration_source": "frame metadata",
-    "qc": "OK"
+    "qc": "OK",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:34:19.753999"
   },
   {
     "image": "12_LineScan-04102026-1255-8544_Cycle00001_Ch3_000001.ome.tif",
@@ -2537,7 +2559,9 @@
     ],
     "reviewed": true,
     "duration_source": "frame metadata",
-    "qc": "OK"
+    "qc": "OK",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:34:43.873835"
   },
   {
     "image": "13_LineScan-04102026-1255-8545_Cycle00001_Ch3_000001.ome.tif",
@@ -2597,7 +2621,9 @@
     ],
     "reviewed": true,
     "duration_source": "frame metadata",
-    "qc": "FLAG (fallback used)"
+    "qc": "FLAG (fallback used)",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:35:11.942902"
   },
   {
     "image": "14_LineScan-04102026-1255-8546_Cycle00001_Ch3_000001.ome.tif",
@@ -2775,7 +2801,9 @@
     ],
     "reviewed": true,
     "duration_source": "frame metadata",
-    "qc": "FLAG (fallback used)"
+    "qc": "FLAG (fallback used)",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:35:24.349520"
   },
   {
     "image": "15_LineScan-04102026-1255-8547_Cycle00001_Ch3_000001.ome.tif",
@@ -2925,7 +2953,9 @@
     ],
     "reviewed": true,
     "duration_source": "frame metadata",
-    "qc": "OK"
+    "qc": "OK",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:35:42.300556"
   },
   {
     "image": "16_LineScan-04102026-1255-8547_Cycle00001_Ch3_000001.ome.tif",
@@ -3329,7 +3359,9 @@
     ],
     "reviewed": true,
     "duration_source": "frame metadata",
-    "qc": "OK"
+    "qc": "OK",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:36:01.738167"
   },
   {
     "image": "17_LineScan-04102026-1255-8548_Cycle00001_Ch3_000001.ome.tif",
@@ -3563,7 +3595,9 @@
     ],
     "reviewed": true,
     "duration_source": "frame metadata",
-    "qc": "OK"
+    "qc": "OK",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:36:19.474380"
   },
   {
     "image": "18_LineScan-04102026-1255-8549_Cycle00001_Ch3_000001.ome.tif",
@@ -3717,7 +3751,9 @@
     ],
     "reviewed": true,
     "duration_source": "frame metadata",
-    "qc": "FLAG (fallback used)"
+    "qc": "FLAG (fallback used)",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:36:36.635393"
   },
   {
     "image": "19_LineScan-04102026-1255-8550_Cycle00001_Ch3_000001.ome.tif",
@@ -3871,7 +3907,9 @@
     ],
     "reviewed": true,
     "duration_source": "frame metadata",
-    "qc": "OK"
+    "qc": "OK",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:36:53.157243"
   },
   {
     "image": "20_LineScan-04102026-1255-8552_Cycle00001_Ch3_000001.ome.tif",
@@ -4279,7 +4317,9 @@
     ],
     "reviewed": true,
     "duration_source": "frame metadata",
-    "qc": "OK"
+    "qc": "OK",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:37:17.601821"
   },
   {
     "image": "21_LineScan-04102026-1255-8553_Cycle00001_Ch3_000001.ome.tif",
@@ -4573,7 +4613,9 @@
     ],
     "reviewed": true,
     "duration_source": "frame metadata",
-    "qc": "OK"
+    "qc": "OK",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:37:32.061583"
   },
   {
     "image": "22_LineScan-04102026-1255-8554_Cycle00001_Ch3_000001.ome.tif",
@@ -4705,7 +4747,9 @@
     ],
     "reviewed": true,
     "duration_source": "frame metadata",
-    "qc": "FLAG (fallback used)"
+    "qc": "FLAG (fallback used)",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:37:51.700328"
   },
   {
     "image": "23_LineScan-04102026-1255-8555_Cycle00001_Ch3_000001.ome.tif",
@@ -4827,7 +4871,9 @@
     ],
     "reviewed": true,
     "duration_source": "frame metadata",
-    "qc": "FLAG (fallback used)"
+    "qc": "FLAG (fallback used)",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:38:26.812524"
   },
   {
     "image": "24_LineScan-04102026-1255-8556_Cycle00001_Ch3_000001.ome.tif",
@@ -4957,7 +5003,9 @@
     ],
     "reviewed": true,
     "duration_source": "frame metadata",
-    "qc": "OK"
+    "qc": "OK",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:38:56.778508"
   },
   {
     "image": "25_LineScan-04102026-1255-8557_Cycle00001_Ch3_000001.ome.tif",
@@ -5137,7 +5185,9 @@
     ],
     "reviewed": true,
     "duration_source": "frame metadata",
-    "qc": "OK"
+    "qc": "OK",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:39:33.758233"
   },
   {
     "image": "26_LineScan-04102026-1255-8558_Cycle00001_Ch3_000001.ome.tif",
@@ -5403,7 +5453,9 @@
     ],
     "reviewed": true,
     "duration_source": "frame metadata",
-    "qc": "OK"
+    "qc": "OK",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:39:44.256138"
   },
   {
     "image": "27_LineScan-04102026-1255-8559_Cycle00001_Ch3_000001.ome.tif",
@@ -5517,7 +5569,9 @@
     ],
     "reviewed": true,
     "duration_source": "frame metadata",
-    "qc": "FLAG (fallback used)"
+    "qc": "FLAG (fallback used)",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:40:02.794668"
   },
   {
     "image": "28_LineScan-04102026-1255-8562_Cycle00001_Ch3_000001.ome.tif",
@@ -5639,7 +5693,9 @@
     ],
     "reviewed": true,
     "duration_source": "frame metadata",
-    "qc": "OK"
+    "qc": "OK",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:40:54.421657"
   },
   {
     "image": "29_LineScan-04102026-1255-8561_Cycle00001_Ch3_000001.ome.tif",
@@ -6063,7 +6119,9 @@
     ],
     "reviewed": true,
     "duration_source": "frame metadata",
-    "qc": "OK"
+    "qc": "OK",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:40:29.014230"
   },
   {
     "image": "30_LineScan-04102026-1255-8566_Cycle00001_Ch3_000001.ome.tif",
@@ -6555,7 +6613,9 @@
     ],
     "reviewed": true,
     "duration_source": "frame metadata",
-    "qc": "OK"
+    "qc": "OK",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:41:52.188566"
   },
   {
     "image": "31_LineScan-04102026-1255-8571_Cycle00001_Ch3_000001.ome.tif",
@@ -7083,7 +7143,9 @@
     ],
     "reviewed": true,
     "duration_source": "frame metadata",
-    "qc": "OK"
+    "qc": "OK",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:43:12.523168"
   },
   {
     "image": "32_LineScan-04102026-1255-8573_Cycle00001_Ch3_000001.ome.tif",
@@ -7465,7 +7527,9 @@
     ],
     "reviewed": true,
     "duration_source": "frame metadata",
-    "qc": "OK"
+    "qc": "OK",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:43:51.984449"
   },
   {
     "image": "33_LineScan-04102026-1255-8574_Cycle00001_Ch3_000001.ome.tif",
@@ -8025,7 +8089,9 @@
     ],
     "reviewed": true,
     "duration_source": "frame metadata",
-    "qc": "OK"
+    "qc": "OK",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:44:28.764413"
   },
   {
     "image": "34_LineScan-04102026-1255-8575_Cycle00001_Ch3_000001.ome.tif",
@@ -8711,7 +8777,9 @@
     ],
     "reviewed": true,
     "duration_source": "frame metadata",
-    "qc": "OK"
+    "qc": "OK",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:44:50.033934"
   },
   {
     "image": "35_LineScan-04102026-1255-8576_Cycle00001_Ch3_000001.ome.tif",
@@ -9249,7 +9317,9 @@
     ],
     "reviewed": true,
     "duration_source": "frame metadata",
-    "qc": "OK"
+    "qc": "OK",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:45:16.147863"
   },
   {
     "image": "36_LineScan-04102026-1255-8577_Cycle00001_Ch3_000001.ome.tif",
@@ -9881,7 +9951,9 @@
     ],
     "reviewed": true,
     "duration_source": "frame metadata",
-    "qc": "OK"
+    "qc": "OK",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:45:37.709365"
   },
   {
     "image": "37_LineScan-04102026-1255-8578_Cycle00001_Ch3_000001.ome.tif",
@@ -10153,7 +10225,9 @@
     ],
     "reviewed": true,
     "duration_source": "frame metadata",
-    "qc": "OK"
+    "qc": "OK",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:45:58.123032"
   },
   {
     "image": "38_LineScan-04102026-1255-8579_Cycle00001_Ch3_000001.ome.tif",
@@ -10481,7 +10555,9 @@
     ],
     "reviewed": true,
     "duration_source": "frame metadata",
-    "qc": "OK"
+    "qc": "OK",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:46:18.160770"
   },
   {
     "image": "39_LineScan-04102026-1255-8580_Cycle00001_Ch3_000001.ome.tif",
@@ -10659,7 +10735,9 @@
     ],
     "reviewed": true,
     "duration_source": "frame metadata",
-    "qc": "OK"
+    "qc": "OK",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:46:41.855779"
   },
   {
     "image": "40_LineScan-04102026-1255-8581_Cycle00001_Ch3_000001.ome.tif",
@@ -10723,7 +10801,9 @@
     ],
     "reviewed": true,
     "duration_source": "frame metadata",
-    "qc": "FLAG (fallback used)"
+    "qc": "FLAG (fallback used)",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:46:54.586323"
   },
   {
     "image": "41_LineScan-04102026-1255-8582_Cycle00001_Ch3_000001.ome.tif",
@@ -10875,7 +10955,9 @@
     ],
     "reviewed": true,
     "duration_source": "frame metadata",
-    "qc": "OK"
+    "qc": "OK",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:47:17.252281"
   },
   {
     "image": "42_LineScan-04102026-1255-8584_Cycle00001_Ch3_000001.ome.tif",
@@ -11343,7 +11425,9 @@
     ],
     "reviewed": true,
     "duration_source": "frame metadata",
-    "qc": "OK"
+    "qc": "OK",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:47:50.300151"
   },
   {
     "image": "43_LineScan-04102026-1255-8585_Cycle00001_Ch3_000001.ome.tif",
@@ -11687,7 +11771,9 @@
     ],
     "reviewed": true,
     "duration_source": "frame metadata",
-    "qc": "OK"
+    "qc": "OK",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:48:19.377717"
   },
   {
     "image": "44_LineScan-04102026-1255-8587_Cycle00001_Ch3_000001.ome.tif",
@@ -11821,7 +11907,9 @@
     ],
     "reviewed": true,
     "duration_source": "frame metadata",
-    "qc": "FLAG (fallback used)"
+    "qc": "FLAG (fallback used)",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:48:53.495916"
   },
   {
     "image": "45_LineScan-04102026-1255-8588_Cycle00001_Ch3_000001.ome.tif",
@@ -11911,9 +11999,11 @@
       2923.0,
       2999.0
     ],
-    "reviewed": false,
+    "reviewed": true,
     "duration_source": "frame metadata",
-    "qc": "FLAG (fallback used)"
+    "qc": "FLAG (fallback used)",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:49:20.821704"
   },
   {
     "image": "46_LineScan-04102026-1255-8589_Cycle00001_Ch3_000001.ome.tif",
@@ -12563,7 +12653,9 @@
     ],
     "reviewed": false,
     "duration_source": "frame metadata",
-    "qc": "OK"
+    "qc": "OK",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:49:44.295797"
   },
   {
     "image": "47_LineScan-04102026-1255-8590_Cycle00001_Ch3_000001.ome.tif",
@@ -12845,7 +12937,9 @@
     ],
     "reviewed": false,
     "duration_source": "frame metadata",
-    "qc": "OK"
+    "qc": "OK",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:50:06.537661"
   },
   {
     "image": "48_LineScan-04102026-1255-8591_Cycle00001_Ch3_000001.ome.tif",
@@ -12987,7 +13081,9 @@
     ],
     "reviewed": false,
     "duration_source": "frame metadata",
-    "qc": "OK"
+    "qc": "OK",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:50:19.164396"
   },
   {
     "image": "49_LineScan-04102026-1255-8592_Cycle00001_Ch3_000001.ome.tif",
@@ -13287,7 +13383,9 @@
     ],
     "reviewed": false,
     "duration_source": "frame metadata",
-    "qc": "OK"
+    "qc": "OK",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:50:40.597567"
   },
   {
     "image": "50_LineScan-04102026-1255-8593_Cycle00001_Ch3_000001.ome.tif",
@@ -13339,7 +13437,9 @@
     ],
     "reviewed": false,
     "duration_source": "frame metadata",
-    "qc": "FLAG (fallback used)"
+    "qc": "FLAG (fallback used)",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:51:00.322482"
   },
   {
     "image": "51_LineScan-04102026-1255-8594_Cycle00001_Ch3_000001.ome.tif",
@@ -13987,7 +14087,9 @@
     ],
     "reviewed": false,
     "duration_source": "frame metadata",
-    "qc": "OK"
+    "qc": "OK",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:51:21.947019"
   },
   {
     "image": "52_LineScan-04102026-1255-8595_Cycle00001_Ch3_000001.ome.tif",
@@ -14245,7 +14347,9 @@
     ],
     "reviewed": false,
     "duration_source": "frame metadata",
-    "qc": "OK"
+    "qc": "OK",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:51:47.091125"
   },
   {
     "image": "53_LineScan-04102026-1255-8596_Cycle00001_Ch3_000001.ome.tif",
@@ -14413,7 +14517,9 @@
     ],
     "reviewed": false,
     "duration_source": "frame metadata",
-    "qc": "OK"
+    "qc": "OK",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:52:00.598330"
   },
   {
     "image": "54_LineScan-04102026-1255-8597_Cycle00001_Ch3_000001.ome.tif",
@@ -14805,7 +14911,9 @@
     ],
     "reviewed": false,
     "duration_source": "frame metadata",
-    "qc": "OK"
+    "qc": "OK",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:52:19.705520"
   },
   {
     "image": "55_LineScan-04102026-1255-8599_Cycle00001_Ch3_000001.ome.tif",
@@ -14913,7 +15021,9 @@
     ],
     "reviewed": false,
     "duration_source": "frame metadata",
-    "qc": "FLAG (fallback used)"
+    "qc": "FLAG (fallback used)",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:53:04.264597"
   },
   {
     "image": "56_LineScan-04102026-1255-8598_Cycle00001_Ch3_000001.ome.tif",
@@ -15235,7 +15345,9 @@
     ],
     "reviewed": false,
     "duration_source": "frame metadata",
-    "qc": "OK"
+    "qc": "OK",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:52:38.784971"
   },
   {
     "image": "57_LineScan-04102026-1255-8600_Cycle00001_Ch3_000001.ome.tif",
@@ -15621,7 +15733,9 @@
     ],
     "reviewed": false,
     "duration_source": "frame metadata",
-    "qc": "OK"
+    "qc": "OK",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:53:27.855984"
   },
   {
     "image": "58_LineScan-04102026-1255-8602_Cycle00001_Ch3_000001.ome.tif",
@@ -15841,7 +15955,9 @@
     ],
     "reviewed": false,
     "duration_source": "frame metadata",
-    "qc": "OK"
+    "qc": "OK",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:54:11.462559"
   },
   {
     "image": "59_LineScan-04102026-1255-8601_Cycle00001_Ch3_000001.ome.tif",
@@ -15977,7 +16093,9 @@
     ],
     "reviewed": false,
     "duration_source": "frame metadata",
-    "qc": "OK"
+    "qc": "OK",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:53:50.026728"
   },
   {
     "image": "60_LineScan-04102026-1255-8603_Cycle00001_Ch3_000001.ome.tif",
@@ -16075,7 +16193,9 @@
     ],
     "reviewed": false,
     "duration_source": "frame metadata",
-    "qc": "FLAG (fallback used)"
+    "qc": "FLAG (fallback used)",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:54:32.023640"
   },
   {
     "image": "61_LineScan-04102026-1255-8604_Cycle00001_Ch3_000001.ome.tif",
@@ -16199,7 +16319,9 @@
     ],
     "reviewed": false,
     "duration_source": "frame metadata",
-    "qc": "OK"
+    "qc": "OK",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:54:54.469870"
   },
   {
     "image": "62_LineScan-04102026-1255-8605_Cycle00001_Ch3_000001.ome.tif",
@@ -16361,7 +16483,9 @@
     ],
     "reviewed": false,
     "duration_source": "frame metadata",
-    "qc": "OK"
+    "qc": "OK",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:55:13.866096"
   },
   {
     "image": "63_LineScan-04102026-1255-8606_Cycle00001_Ch3_000001.ome.tif",
@@ -16615,7 +16739,9 @@
     ],
     "reviewed": false,
     "duration_source": "frame metadata",
-    "qc": "OK"
+    "qc": "OK",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:55:26.612973"
   },
   {
     "image": "64_LineScan-04102026-1255-8607_Cycle00001_Ch3_000001.ome.tif",
@@ -16849,7 +16975,9 @@
     ],
     "reviewed": false,
     "duration_source": "frame metadata",
-    "qc": "OK"
+    "qc": "OK",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:55:46.457143"
   },
   {
     "image": "65_LineScan-04102026-1255-8608_Cycle00001_Ch3_000001.ome.tif",
@@ -17147,7 +17275,9 @@
     ],
     "reviewed": false,
     "duration_source": "frame metadata",
-    "qc": "OK"
+    "qc": "OK",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:56:04.800509"
   },
   {
     "image": "66_LineScan-04102026-1255-8609_Cycle00001_Ch3_000001.ome.tif",
@@ -17479,7 +17609,9 @@
     ],
     "reviewed": false,
     "duration_source": "frame metadata",
-    "qc": "OK"
+    "qc": "OK",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:56:26.019631"
   },
   {
     "image": "67_LineScan-04102026-1255-8610_Cycle00001_Ch3_000001.ome.tif",
@@ -17535,7 +17667,9 @@
     ],
     "reviewed": false,
     "duration_source": "frame metadata",
-    "qc": "FLAG (fallback used)"
+    "qc": "FLAG (fallback used)",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:56:48.252677"
   },
   {
     "image": "68_LineScan-04102026-1255-8612_Cycle00001_Ch3_000001.ome.tif",
@@ -17751,7 +17885,9 @@
     ],
     "reviewed": false,
     "duration_source": "frame metadata",
-    "qc": "OK"
+    "qc": "OK",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:57:14.324984"
   },
   {
     "image": "69_LineScan-04102026-1255-8613_Cycle00001_Ch3_000001.ome.tif",
@@ -18049,7 +18185,9 @@
     ],
     "reviewed": false,
     "duration_source": "frame metadata",
-    "qc": "OK"
+    "qc": "OK",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:57:37.293801"
   },
   {
     "image": "70_LineScan-04102026-1255-8614_Cycle00001_Ch3_000001.ome.tif",
@@ -18279,7 +18417,9 @@
     ],
     "reviewed": false,
     "duration_source": "frame metadata",
-    "qc": "FLAG (fallback used)"
+    "qc": "FLAG (fallback used)",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:57:48.559934"
   },
   {
     "image": "71_LineScan-04102026-1255-8615_Cycle00001_Ch3_000001.ome.tif",
@@ -18585,7 +18725,9 @@
     ],
     "reviewed": false,
     "duration_source": "frame metadata",
-    "qc": "OK"
+    "qc": "OK",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:58:10.154624"
   },
   {
     "image": "72_LineScan-04102026-1255-8616_Cycle00001_Ch3_000001.ome.tif",
@@ -18999,7 +19141,9 @@
     ],
     "reviewed": false,
     "duration_source": "frame metadata",
-    "qc": "OK"
+    "qc": "OK",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:58:37.271900"
   },
   {
     "image": "73_LineScan-04102026-1255-8617_Cycle00001_Ch3_000001.ome.tif",
@@ -19129,7 +19273,9 @@
     ],
     "reviewed": false,
     "duration_source": "frame metadata",
-    "qc": "OK"
+    "qc": "OK",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:59:00.409862"
   },
   {
     "image": "74_LineScan-04102026-1255-8621_Cycle00001_Ch3_000001.ome.tif",
@@ -19877,7 +20023,9 @@
     ],
     "reviewed": false,
     "duration_source": "frame metadata",
-    "qc": "OK"
+    "qc": "OK",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "12:00:39.356679"
   },
   {
     "image": "75_LineScan-04102026-1255-8620_Cycle00001_Ch3_000001.ome.tif",
@@ -20317,7 +20465,9 @@
     ],
     "reviewed": false,
     "duration_source": "frame metadata",
-    "qc": "OK"
+    "qc": "OK",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "12:00:17.953404"
   },
   {
     "image": "76_LineScan-04102026-1255-8618_Cycle00001_Ch3_000001.ome.tif",
@@ -20639,7 +20789,9 @@
     ],
     "reviewed": false,
     "duration_source": "frame metadata",
-    "qc": "OK"
+    "qc": "OK",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:59:18.950375"
   },
   {
     "image": "77_LineScan-04102026-1255-8619_Cycle00001_Ch3_000001.ome.tif",
@@ -20877,7 +21029,9 @@
     ],
     "reviewed": false,
     "duration_source": "frame metadata",
-    "qc": "OK"
+    "qc": "OK",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "11:59:41.478608"
   },
   {
     "image": "78_LineScan-04102026-1255-8623_Cycle00001_Ch3_000001.ome.tif",
@@ -21229,7 +21383,9 @@
     ],
     "reviewed": false,
     "duration_source": "frame metadata",
-    "qc": "OK"
+    "qc": "OK",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "12:01:17.213288"
   },
   {
     "image": "79_LineScan-04102026-1255-8627_Cycle00001_Ch3_000001.ome.tif",
@@ -21391,7 +21547,9 @@
     ],
     "reviewed": false,
     "duration_source": "frame metadata",
-    "qc": "OK"
+    "qc": "OK",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "12:02:08.489504"
   },
   {
     "image": "80_LineScan-04102026-1255-8630_Cycle00001_Ch3_000001.ome.tif",
@@ -21739,7 +21897,9 @@
     ],
     "reviewed": false,
     "duration_source": "frame metadata",
-    "qc": "OK"
+    "qc": "OK",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "12:02:50.306566"
   },
   {
     "image": "81_LineScan-04102026-1255-8631_Cycle00001_Ch3_000001.ome.tif",
@@ -21849,7 +22009,9 @@
     ],
     "reviewed": false,
     "duration_source": "frame metadata",
-    "qc": "FLAG (fallback used)"
+    "qc": "FLAG (fallback used)",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "12:03:19.499811"
   },
   {
     "image": "82_LineScan-04102026-1255-8633_Cycle00001_Ch3_000001.ome.tif",
@@ -22117,7 +22279,9 @@
     ],
     "reviewed": false,
     "duration_source": "frame metadata",
-    "qc": "OK"
+    "qc": "OK",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "12:04:42.143132"
   },
   {
     "image": "83_LineScan-04102026-1255-8634_Cycle00001_Ch3_000001.ome.tif",
@@ -22201,7 +22365,9 @@
     ],
     "reviewed": false,
     "duration_source": "frame metadata",
-    "qc": "FLAG (fallback used)"
+    "qc": "FLAG (fallback used)",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "12:05:10.409956"
   },
   {
     "image": "84_LineScan-04102026-1255-8636_Cycle00001_Ch3_000001.ome.tif",
@@ -22381,6 +22547,8 @@
     ],
     "reviewed": false,
     "duration_source": "frame metadata",
-    "qc": "OK"
+    "qc": "OK",
+    "acquisition_date": "2026-10-05",
+    "acquisition_time": "12:05:37.073498"
   }
 ]

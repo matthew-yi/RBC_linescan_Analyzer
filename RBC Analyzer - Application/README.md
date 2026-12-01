@@ -146,7 +146,7 @@ Current Arasaka motion: bar length, vertical position, and brightness follow a c
 
 ## RBC speed in mm/s
 
-The editor now shows **Speed (apparent)** in mm/s and a short **Speed QC** status. Click **Speed / calibration details** for the full reasons, streak angle, spatial scale, and line period.
+The editor now shows **Speed (apparent)** in mm/s and a short **Speed QC** status. Click **metadata** for the full reasons, streak angle, spatial scale, and line period.
 
 For raw images with distance across columns and time down rows:
 
@@ -177,3 +177,29 @@ Density is a derived interval-level estimate and inherits the speed calibration 
 The editor supports small macOS wheel deltas, standard mouse notches, and the separate high-resolution `TouchpadScroll` events available in newer Tk versions. Apple Magic Mouse/trackpad gestures and ordinary mice use pixel-based panning; fractional motion accumulates rather than being discarded. Sideways gestures or **Shift + wheel** pan horizontally, and **Ctrl + wheel** zooms in small grouped updates. These bindings work over the editor controls as well as the image. The text log also supports high-resolution vertical scrolling. Older Tk versions fall back to the wheel events they support.
 
 Implementation reference: [Tk bind documentation](https://www.tcl-lang.org/man/tcl/TkCmd/bind.html), including the signed X/Y deltas in high-resolution scroll events. Tested with synthetic normal and high-resolution events; physical mouse behavior should be checked on the recipient computer.
+
+## Acquisition date and time
+
+The editor displays the metadata acquisition date and time above LINESCAN TOOLS. Final CSV and Excel results include Acquisition Date (YYYY-MM-DD) and Acquisition Time (24-hour instrument clock, with available fractional seconds). The metadata does not specify a timezone. Missing or unreadable values show N/A. Resume an existing review to load these fields from its collected XML, then save to refresh exports after all images are reviewed.
+
+Arasaka now renders a dot-based infinity room in both windows. Perspective walls, floor, and ceiling recede toward a central vanishing point; each red/violet dot pulses with its own phase and rate. The scene resizes with the window and uses the existing theme animation lifecycle.
+
+Seattle and Seattle Rain loading animations now show two pixel-style fish-market workers tossing a salmon back and forth with an arcing flight and catch pauses. The separate line underneath retains actual batch progress; tossing stops when processing stops.
+
+Seattle loading workers now stand at opposite ends of the full progress bar. Photo-referenced detailed pixel sprites replace the simple drawn figures, with ready and raised-hand catch poses. Source and generation prompt are recorded in app/assets/seattle_market_workers_notes.md.
+
+Seattle loading now uses a detailed silver salmon sprite with spotted scales, fins, gill plate, and eye highlights. It tumbles once during each throw, reverses spin on the return, and lands level for the catch.
+
+Seattle and Seattle Rain loading now show only the detailed salmon bouncing back and forth on a white bar. Workers and throwing/spinning motion are removed from the active animation. A green fill below the white rail continues to indicate actual batch progress.
+
+## Metadata browser and editor display
+
+Click **metadata** in the editor to open the searchable metadata window. Each field has a **Show** switch. Date, time, RBC count, frame period, flux, lineal density, and velocity are enabled by default. Choices apply across the run and persist in `editor_fields.json`; **Default fields** resets them. The editor readings scroll, and double-clicking a reading opens its full value. Date and time remain above LINESCAN TOOLS when enabled.
+
+The metadata tab includes computed measurements, complete available acquisition XML and ENV attributes/text, raw XML/ENV documents, TIFF header tags for each plane, and parsed OME metadata. Search matches names and values; use the page controls for long lists, and click any value to read or copy it in full. The Speed / calibration notes tab retains measurement formulas and limitations. Changing visibility affects only the editor display, not calculations or final export columns.
+
+New runs preserve available environment files in `collected_env`. Metadata is extracted on first opening each scan and cached in `metadata/<image>.json`, which keeps it available when the original files move. Existing reviews use their collected XML/TIFF copies and any still-accessible original ENV file. Missing sources are explicitly marked unavailable. Keep the entire run folder together when sharing it. Values are instrument metadata, not independent validation of instrument settings or measurements.
+
+The metadata window now uses pixel-based scrolling across labels, Show switches and value buttons, with fractional movement accumulation and support for macOS wheel and newer Tk TouchpadScroll events. The same handling applies to calibration notes and full-value popups. Dynamically created search/page rows inherit the bindings; events are consumed before native widget handlers to avoid duplicate scrolling.
+
+The active Seattle salmon uses a simpler chunky pixel silhouette with navy, teal, silver, cream, and muted pink colors matching the skyline artwork. Its bounce on the white bar is retained.

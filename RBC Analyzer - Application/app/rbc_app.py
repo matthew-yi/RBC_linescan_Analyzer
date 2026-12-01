@@ -14,7 +14,8 @@ from datetime import datetime
 from contextlib import ExitStack
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
-from rbc_workflow import prepare, build_macro, import_detections, save_session, speed_measurement, streak_slope, lineal_density
+from metadata_browser import metadata_for_record, editor_fields, read_visibility, write_visibility, DEFAULT_FIELDS
+from rbc_workflow import prepare, build_macro, import_detections, save_session, speed_measurement, streak_slope, lineal_density, restore_acquisition_metadata
 
 
 def create_run_folder(source):
@@ -267,6 +268,51 @@ def bind_scroll_events(widget,callback):
             pass
 
 
+class MetadataWheelRegion:
+    """Route gestures over all child controls before their native wheel bindings."""
+    def __init__(self, window, target):
+        self.window, self.target = window, target
+        self.motion = PixelScrollAccumulator()
+        self.tag = f'RBCMetadataWheel{id(self)}'
+        self.sequences = []
+        region = self
+        class TagBindings:
+            def bind(self, sequence, callback):
+                window.bind_class(region.tag, sequence, callback)
+                region.sequences.append(sequence)
+        bind_scroll_events(TagBindings(), self.scroll)
+        window.bind('<Destroy>', self.destroy, add='+')
+        self.attach()
+
+    def attach(self, widget=None):
+        widget = widget or self.window
+        if self.tag not in widget.bindtags():
+            widget.bindtags((self.tag,) + widget.bindtags())
+        for child in widget.winfo_children():
+            self.attach(child)
+
+    def destroy(self, event):
+        if event.widget is self.window:
+            for sequence in self.sequences:
+                self.window.unbind_class(self.tag, sequence)
+
+    def scroll(self, event, precise=False):
+        dx, dy = wheel_pixels(event, precise=precise)
+        dx, dy = self.motion.take(dx, dy)
+        target = self.target()
+        if dy or dx:
+            if target.winfo_class() == 'Text':
+                # Text has no pixel scroll unit on older Tk. Its display-pixel
+                # count lets small gestures move by a fraction of the document.
+                count = target.count('1.0', 'end', 'ypixels')
+                total = max(1, count[0] if count else target.winfo_height())
+                if dy:
+                    target.yview_moveto(target.yview()[0] + dy/total)
+            else:
+                scroll_canvas_pixels(target, dx, dy)
+        return 'break'
+
+
 class OverlayLog(OceanSurface):
     """Borderless, scrollable log text with the scene visible between lines."""
     def __init__(self,parent):
@@ -378,7 +424,7 @@ class ThemeProgress(OceanSurface):
 
     def set_theme(self,name):
         self.theme=name
-        super().configure(height=18 if name=='Standard' else 46)
+        super().configure(height=18 if name=='Standard' else 82 if name in ('Seattle','Seattle Rain') else 46)
         self.render()
         self.schedule()
 
@@ -434,6 +480,9 @@ class ThemeProgress(OceanSurface):
         self.last_fraction=fraction
         x=left+(right-left)*fraction
         y=19
+        if self.theme in ('Seattle','Seattle Rain'):
+            self.fish_market(width, fraction)
+            return
         colors={'Arasaka':'#ff3458','Ocean':'#65d0c6','Tokyo':'#efb0c7'}
         color=colors.get(self.theme,'#8bd0b4')
         self.create_line(left,38,right,38,fill=self.ink,width=1,tags='progress')
@@ -464,17 +513,46 @@ class ThemeProgress(OceanSurface):
                              fill=color,outline='',tags='progress')
         self.create_oval(x-1.5,y-1.5,x+1.5,y+1.5,fill='#f5d78b',outline='',tags='progress')
 
-    def salmon(self,x,y):
-        tail=2*math.sin(self.tick*.7) if self.active else 0
-        self.create_polygon(x-11,y,x-22,y-7+tail,x-19,y+tail,x-22,y+7+tail,
-                            fill='#71958a',outline='',tags='progress')
-        self.create_polygon(x-14,y,x-6,y-6,x+8,y-5,x+18,y,x+8,y+6,x-6,y+5,
-                            fill='#d3d8cb',outline='',tags='progress')
-        self.create_polygon(x-13,y-1,x-5,y-6,x+8,y-5,x+16,y,
-                            fill='#486c64',outline='',tags='progress')
-        self.create_line(x-8,y+1,x+10,y+1,fill='#d78d91',width=3,tags='progress')
-        self.create_polygon(x-6,y-5,x-2,y-11,x+4,y-5,fill='#6a8c80',outline='',tags='progress')
-        self.create_rectangle(x+10,y-3,x+12,y-1,fill='#132d31',outline='',tags='progress')
+    def fish_market(self, width, fraction):
+        """The salmon bounces on a white rail; the lower fill tracks progress."""
+        left, right = 40, max(40, width-40)
+        rail_y = 68
+        if self.active:
+            phase = self.tick / 48
+            travel = .5-.5*math.cos(math.tau*phase)
+            bounce = abs(math.sin(math.pi*self.tick/12))
+        else:
+            travel, bounce = fraction, 0
+        fish_x = left+(right-left)*travel
+        fish_y = rail_y-13-30*bounce
+        self.create_line(left,rail_y,right,rail_y,fill='#ffffff',width=2,tags='progress')
+        if fraction>0:
+            self.create_line(left,rail_y+5,left+(right-left)*fraction,rail_y+5,
+                             fill='#8bd0b4',width=3,tags='progress')
+        direction = 1 if math.sin(math.tau*self.tick/48)>=0 else -1
+        self.salmon(fish_x,fish_y,direction=direction if self.active else 1,angle=0)
+
+    def salmon(self, x, y, direction=1, angle=0):
+        from PIL import Image, ImageOps, ImageTk
+        if not hasattr(self, 'salmon_frames'):
+            path = Path(__file__).resolve().parent/'assets'/'seattle_salmon.png'
+            with Image.open(path) as source:
+                sprite = source.convert('RGBA')
+            bounds = sprite.getbbox()
+            sprite = sprite.crop(bounds) if bounds else sprite
+            self.salmon_sprite = sprite.resize(
+                (72, max(1, round(sprite.height*72/sprite.width))), Image.Resampling.NEAREST)
+            self.salmon_frames = {}
+        # Cache discrete orientations instead of generating a bitmap every tick.
+        rotation = (round(angle/5)*5) % 360
+        key = (direction, rotation)
+        if key not in self.salmon_frames:
+            sprite = self.salmon_sprite
+            if direction < 0:
+                sprite = ImageOps.mirror(sprite)
+            sprite = sprite.rotate(rotation, Image.Resampling.NEAREST, expand=True)
+            self.salmon_frames[key] = ImageTk.PhotoImage(sprite, master=self)
+        self.create_image(x,y,image=self.salmon_frames[key],anchor='center',tags='progress')
 
     def crab(self,x,y):
         step=2*math.sin(self.tick*.7) if self.active else 0
@@ -648,49 +726,44 @@ class WeatherParticle:
         return self.x*width,self.y*height
 
 
-class ArasakaLinePulse:
-    """Neon bar lengths and brightness follow a continuous traveling wave."""
-    def __init__(self,scene):
-        from PIL import Image, ImageEnhance, ImageOps
-        self.scene=scene.copy()
-        self.phase=0.0
-        mask=ImageOps.grayscale(scene).point(lambda v:max(0,min(255,(v-18)*6)))
-        # Keep the original cloud and texture, but dim the permanent light bars
-        # so the changing segment lengths are clearly visible.
-        self.base=Image.composite(ImageEnhance.Brightness(scene).enhance(.20),scene,mask)
-        strip=ImageOps.grayscale(scene).resize((scene.width,1),Image.Resampling.BOX)
-        profile=list(strip.get_flattened_data() if hasattr(strip,'get_flattened_data') else strip.getdata())
-        peaks=[x for x in range(1,scene.width-1)
-               if profile[x]>8 and profile[x]>=profile[x-1] and profile[x]>profile[x+1]]
-        if not peaks:
-            peaks=list(range(0,scene.width,max(1,scene.width//64))) or [0]
-        self.bars=[]
-        for x in peaks:
-            violet=math.sin(x/max(1,scene.width)*math.pi)**2
-            self.bars.append({'x':x,'level':.5,'length':.5,'center':.5,
-                              'color':(255,round(24+violet*20),round(77+violet*125))})
-        self.line_width=max(1,min(3,round(scene.width/700)))
+class ArasakaDotRoom:
+    """Perspective points on four mirrored walls recede toward a dark infinity."""
+    def __init__(self, size):
+        self.size = size
+        self.phase = 0.0
+        self.dots = []
+        rng = random.Random(731)
+        width, height = size
+        # Use one focal length for both axes so the room retains its geometry.
+        focal = max(width, height) * .65
+        for layer in range(39):
+            depth = .85 * 1.115 ** layer
+            for side in range(4):
+                for tick in range(13):
+                    across = -1 + tick / 6
+                    x, y = ((across, -.72) if side == 0 else
+                            (across, .72) if side == 1 else
+                            (-1, across * .72) if side == 2 else (1, across * .72))
+                    px, py = width * .5 + focal * x / depth, height * .46 + focal * y / depth
+                    if -8 <= px <= width + 8 and -8 <= py <= height + 8:
+                        self.dots.append(dict(x=px, y=py, radius=max(.6, 2.4 / depth),
+                                              depth=depth, phase=rng.uniform(0, math.tau),
+                                              rate=rng.uniform(.65, 2.1), violet=rng.random()))
 
-    def step(self):
+    def step(self, dt=.085):
         from PIL import Image, ImageChops, ImageDraw, ImageFilter
-        lights=Image.new('RGB',self.scene.size)
-        draw=ImageDraw.Draw(lights)
-        self.phase+=.08
-        wavelength=max(1,self.scene.width*.70)
-        for bar in self.bars:
-            angle=bar['x']*math.tau/wavelength-self.phase
-            crest=(1+math.sin(angle))/2
-            bar['level']=.35+.65*crest
-            bar['length']=.16+.70*crest
-            bar['center']=.5+.055*math.sin(angle+.7)
-            center=max(bar['length']/2,min(1-bar['length']/2,bar['center']))
-            top=max(0,round((center-bar['length']/2)*(self.scene.height-1)))
-            bottom=min(self.scene.height-1,round((center+bar['length']/2)*(self.scene.height-1)))
-            bar['bounds']=(top,bottom)
-            color=tuple(round(channel*bar['level']) for channel in bar['color'])
-            draw.line((bar['x'],top,bar['x'],bottom),fill=color,width=self.line_width)
-        glow=lights.filter(ImageFilter.GaussianBlur(1.6))
-        return ImageChops.screen(self.base,ImageChops.screen(glow,lights))
+        self.phase += dt
+        lights = Image.new('RGB', self.size)
+        draw = ImageDraw.Draw(lights)
+        for dot in self.dots:
+            pulse = ((1 + math.sin(self.phase * dot['rate'] + dot['phase'])) / 2) ** 1.6
+            level = (.18 + .82 * pulse) / (1 + dot['depth'] * .075)
+            color = tuple(round(c * level) for c in (255, 25, 65 + 110 * dot['violet']))
+            x, y, r = dot['x'], dot['y'], dot['radius']
+            draw.ellipse((x-r, y-r, x+r, y+r), fill=color)
+        glow = lights.filter(ImageFilter.GaussianBlur(2.2))
+        return ImageChops.screen(Image.new('RGB', self.size, '#07050b'),
+                                 ImageChops.screen(lights, glow))
 
 
 class SeattleBackdrop(CyberTerminal):
@@ -713,20 +786,19 @@ class SeattleBackdrop(CyberTerminal):
             from PIL import Image, ImageOps, ImageTk
             size=(max(1,self.winfo_width()),max(1,self.winfo_height()))
             pulsing=getattr(self,'scene_file',None)=='arasaka_front.png'
-            if not hasattr(self,'skyline'):
+            if not pulsing and not hasattr(self,'skyline'):
                 filename=getattr(self,'scene_file','seattle_skyline.png')
                 with Image.open(Path(__file__).resolve().parent/'assets'/filename) as image:
                     self.skyline=image.convert('RGB')
             if getattr(self,'scene_size',None)!=size or not self.find_withtag('backdrop'):
                 if getattr(self,'scene_file',None)=='arasaka_front.png':
-                    scene=ImageOps.fit(self.skyline,size,method=Image.Resampling.LANCZOS)
-                    scene=Image.blend(scene,Image.new('RGB',size,'#09080d'),.16)
+                    self.line_pulse=ArasakaDotRoom(size)
+                    scene=self.line_pulse.step(0)
                 else:
                     scene=seattle_background(self.skyline,size)
                 if getattr(self,'effect',None)=='rain':
                     scene=Image.blend(scene,Image.new('RGB',size,'#202830'),.12)
                 if pulsing:
-                    self.line_pulse=ArasakaLinePulse(scene)
                     self.photo=ImageTk.PhotoImage(scene,master=self)
                 else:
                     self.photo=ImageTk.PhotoImage(scene,master=self)
@@ -965,6 +1037,7 @@ class App:
         self.editor.protocol('WM_DELETE_WINDOW', self.close_editor)
         self.editor_status = tk.StringVar(value='')
         self.measurements = tk.StringVar(value='')
+        self.acquisition_label = tk.StringVar(value='')
         self.tool = tk.StringVar(value='add')
         self._space_pan = False
         self.shortcut_tag = f'RBCEditorKeys{id(self)}'
@@ -977,9 +1050,21 @@ class App:
         self.review_buttons = []
         sidebar = self.surface(self.editor, padding=12, width=200)
         sidebar.pack(side='right', fill='y')
+        self.surface(sidebar, label=True, textvariable=self.acquisition_label).pack(anchor='w', pady=(0, 8))
         self.surface(sidebar, label=True, text='LINESCAN TOOLS', font=('TkDefaultFont', 11, 'bold')).pack(anchor='w', pady=(0, 8))
-        self.surface(sidebar, label=True, textvariable=self.measurements, justify='left', wraplength=230).pack(anchor='w', pady=(0, 4))
-        ttk.Button(sidebar,text='Speed / calibration details',command=self.show_speed_details).pack(fill='x',pady=(0,2))
+        readings = ttk.Frame(sidebar)
+        readings.pack(fill='x', pady=(0, 4))
+        self.readings = ttk.Treeview(readings, columns=('field','value'), show='headings', height=7)
+        self.readings.heading('field', text='Measurement')
+        self.readings.heading('value', text='Value')
+        self.readings.column('field', width=112, stretch=False)
+        self.readings.column('value', width=138, stretch=False)
+        reading_scroll = ttk.Scrollbar(readings, command=self.readings.yview)
+        self.readings.configure(yscrollcommand=reading_scroll.set)
+        self.readings.pack(side='left', fill='both', expand=True)
+        reading_scroll.pack(side='right', fill='y')
+        self.readings.bind('<Double-1>', self.show_editor_field_value)
+        ttk.Button(sidebar,text='Metadata',command=self.show_speed_details).pack(fill='x',pady=(0,2))
         for label, mode in [('Add / remove RBC lines', 'add'), ('Pan image', 'pan')]:
             button = ttk.Radiobutton(sidebar, text=label, variable=self.tool, value=mode, command=self.render)
             button.pack(anchor='w', pady=3)
@@ -1301,6 +1386,7 @@ class App:
                 for key in ('image', 'peaks', 'automatic_peaks', 'meta', 'angle', 'reviewed'):
                     rec[key]
             if self.records and not self.save(): return
+            restore_acquisition_metadata(records, output)
             self.records, self.output = records, output
             self.index = next((i for i,r in enumerate(records) if not r['reviewed']), 0)
             self.set_busy(False)
@@ -1317,12 +1403,23 @@ class App:
         from PIL import Image
         with Image.open(self.output / 'previews' / f'{self.index}.png') as image:
             self.image = image.convert('RGB')
+        if getattr(self, 'visibility_output', None) != self.output:
+            self.visible_fields = read_visibility(self.output)
+            self.visibility_output = self.output
+        if not hasattr(self, 'raw_metadata_cache'):
+            self.raw_metadata_cache = {}
+        metadata_key = (str(self.output), self.records[self.index]['image'])
+        if metadata_key not in self.raw_metadata_cache:
+            self.raw_metadata_cache[metadata_key] = metadata_for_record(self.records[self.index], self.output)
+        self.raw_metadata = self.raw_metadata_cache[metadata_key]
         self.undo = []
         self.reset_contrast()
         self._image_key = None
         self.open_editor()
         self.editor.title(f'Linescan {self.index+1}/{len(self.records)} — {self.records[self.index]["image"]}')
         self.fit()
+        if getattr(self, 'metadata_window', None) is not None and self.metadata_window.winfo_exists():
+            self.refresh_metadata_browser()
 
     def fit(self):
         if not self.records: return
@@ -1381,42 +1478,169 @@ class App:
         self.canvas.configure(scrollregion=(0,0,max(w+24,self.canvas.winfo_width()),max(h,self.canvas.winfo_height())))
         reviewed = sum(r['reviewed'] for r in self.records)
         self.editor_status.set(f'{self.index+1}/{len(self.records)} • {self.scale:.0%} • {reviewed} reviewed')
-        duration = rec['meta'][0]
-        flux = f'{len(rec["peaks"])/duration:.2f}' if duration > 0 else 'N/A'
-        speed=speed_measurement(rec)
-        speed_text=f'{speed["mm_s"]:.4g} mm/s' if speed['mm_s'] is not None else 'N/A'
-        flux_value=len(rec['peaks'])/duration if duration > 0 else None
-        density=lineal_density(flux_value,speed['mm_s'])
-        density_text=f'{density:.4g} RBCs/mm' if density is not None else 'N/A'
-        speed_qc=speed['qc'].split(':',1)[0]
-        detection_qc='OK' if rec.get('qc','OK') in ('','OK') else 'Flagged (details)'
-        self.measurements.set(f'RBC count: {len(rec["peaks"])}\nFrame period: {duration:g} s\nFlux: {flux} RBCs/s\nSpeed: {speed_text} (apparent)\nLineal density: {density_text}\nSpeed QC: {speed_qc}\nDetection QC: {detection_qc}')
+        fields = editor_fields(rec, getattr(self, 'raw_metadata', {}))
+        self.current_metadata_fields = fields
+        visible = getattr(self, 'visible_fields', DEFAULT_FIELDS)
+        self.acquisition_label.set('\n'.join(f'{key}: {fields[key]}' for key in ('Date','Time') if key in visible))
+        # Avoid rebuilding selected readings when only the image display changes.
+        rows = [(key, fields.get(key,'N/A')) for key in visible if key not in ('Date','Time')]
+        if rows != getattr(self, 'reading_rows', None):
+            self.reading_rows = rows
+            self.readings.delete(*self.readings.get_children())
+            for key, value in rows:
+                self.readings.insert('', 'end', values=(key, value))
+        for key, variable in getattr(self, 'metadata_value_vars', {}).items():
+            variable.set(self.metadata_preview(fields.get(key,'N/A')))
         self.canvas.configure(cursor='fleur' if self.active_tool() == 'pan' else 'crosshair')
 
     def show_speed_details(self):
         if not self.records:
             messagebox.showinfo('Speed / calibration','Open a review image to inspect its calibration.',parent=self.editor)
             return
-        speed=speed_measurement(self.records[self.index])
-        def show(value,unit):
-            return f'{value:.6g} {unit}' if value is not None and math.isfinite(value) else 'N/A'
-        text=(f'Apparent RBC speed: {show(speed["mm_s"],"mm/s")}\n'
-              f'Streak angle from horizontal: {show(speed["angle"],"degrees")}\n'
-              f'Spatial scale along scan: {show(speed["scale"] if speed["scale"] and speed["scale"]>0 else None,"um/pixel")}\n'
-              f'Time between rows: {show(speed["line_period"] if speed["line_period"] and speed["line_period"]>0 else None,"s/row")}\n\n'
-              f'Speed QC: {speed["qc"]}\n'
-              f'Detection QC: {self.records[self.index].get("qc","OK")}\n\n'
-              'Speed = scale / (1000 x line period x |tan(angle)|).\n'
-              'Lineal density (RBCs/mm) = flux (RBCs/s) / speed (mm/s).\n'
-              'Density updates with count edits and inherits Speed QC.\n'
-              'Uses the original pixels, independent of display zoom.\n\n'
-              'This is one unsigned, apparent speed per image. Scanner-motion correction is not applied. '
-              'Adding/removing lines changes counts, not the fitted angle. '
-              'Review shallow/limit angles, curved streaks, changing flow and possible stalls. '
-              'Basic QC does not establish measurement accuracy.\n\n'
-              'References: Kleinfeld et al. (1998); Drew et al. (2010); Chaigneau et al. (2019). '
-              'Full method notes are included in the exported workbook.')
-        messagebox.showinfo('Speed / calibration',text,parent=self.editor)
+        text = (
+            'Current measurement values and their display switches are on the Metadata tab.\n\n'
+            'Speed = scale / (1000 x line period x |tan(angle)|).\n'
+            'Lineal density (RBCs/mm) = flux (RBCs/s) / speed (mm/s).\n'
+            'Density updates with count edits and inherits Speed QC.\n'
+            'Uses original pixels, independent of display zoom.\n\n'
+            'Velocity is one unsigned, apparent speed per image. Scanner-motion correction is not applied. '
+            'Adding/removing lines changes counts, not the fitted angle. Review shallow/limit angles, '
+            'curved streaks, changing flow and possible stalls. Basic QC does not establish measurement accuracy.\n\n'
+            'XML and ENV values include instrument settings which may describe the overview image or '
+            'other channels. Raw TIFF PhysicalSizeY can be spatial metadata even when the image rows '
+            'represent time. The calculated speed uses the frame-level XML line period, not that TIFF field.\n'
+            'Date/time use the instrument clock; the files do not specify a timezone.\n\n'
+            'References: Kleinfeld et al. (1998); Drew et al. (2010); Chaigneau et al. (2019). '
+            'Full measurement notes are included in the exported workbook.')
+        existing = getattr(self, 'metadata_window', None)
+        if existing is not None and existing.winfo_exists():
+            existing.deiconify()
+            existing.lift()
+            self.refresh_metadata_browser()
+            return
+        window = self.metadata_window = tk.Toplevel(self.editor)
+        window.title('Scan metadata and editor display')
+        window.geometry('1000x720')
+        window.minsize(680,480)
+        notebook = ttk.Notebook(window)
+        notebook.pack(fill='both',expand=True)
+        metadata = ttk.Frame(notebook, padding=10)
+        notes = ttk.Frame(notebook, padding=10)
+        notebook.add(metadata, text='Metadata & display switches')
+        notebook.add(notes, text='Speed / calibration notes')
+        note_text = tk.Text(notes, wrap='word', padx=12, pady=12)
+        note_text.insert('1.0',text)
+        note_text.configure(state='disabled')
+        note_scroll = ttk.Scrollbar(notes, command=note_text.yview)
+        note_text.configure(yscrollcommand=note_scroll.set)
+        note_scroll.pack(side='right', fill='y')
+        note_text.pack(fill='both',expand=True)
+        ttk.Label(metadata, text='Switch fields on to show them in the editor. Choices apply to every scan in this run.').pack(anchor='w')
+        ttk.Label(metadata, text='Raw XML / ENV / TIFF fields are acquisition settings, not additional validated measurements. Click a value to read or copy it in full.').pack(anchor='w',pady=(0,8))
+        toolbar = ttk.Frame(metadata)
+        toolbar.pack(fill='x')
+        ttk.Label(toolbar,text='Search:').pack(side='left')
+        self.metadata_search = tk.StringVar()
+        ttk.Entry(toolbar,textvariable=self.metadata_search).pack(side='left',fill='x',expand=True,padx=6)
+        ttk.Button(toolbar,text='Default fields',command=self.reset_metadata_visibility).pack(side='left')
+        self.metadata_search.trace_add('write',lambda *args:self.refresh_metadata_browser())
+        self.metadata_count = tk.StringVar()
+        ttk.Label(metadata,textvariable=self.metadata_count).pack(anchor='w',pady=6)
+        navigation = ttk.Frame(metadata)
+        navigation.pack(fill='x',side='bottom')
+        ttk.Button(navigation,text='Previous page',command=lambda:self.change_metadata_page(-1)).pack(side='left')
+        ttk.Button(navigation,text='Next page',command=lambda:self.change_metadata_page(1)).pack(side='left',padx=6)
+        self.metadata_canvas = tk.Canvas(metadata,highlightthickness=0)
+        scrollbar = ttk.Scrollbar(metadata,command=self.metadata_canvas.yview)
+        self.metadata_canvas.configure(yscrollcommand=scrollbar.set)
+        scrollbar.pack(side='right',fill='y')
+        self.metadata_canvas.pack(side='left',fill='both',expand=True)
+        self.metadata_body = ttk.Frame(self.metadata_canvas)
+        body_id = self.metadata_canvas.create_window(0,0,window=self.metadata_body,anchor='nw')
+        self.metadata_body.bind('<Configure>',lambda e:self.metadata_canvas.configure(scrollregion=self.metadata_canvas.bbox('all')))
+        self.metadata_canvas.bind('<Configure>',lambda e:self.metadata_canvas.itemconfigure(body_id,width=e.width))
+        self.metadata_wheel = MetadataWheelRegion(window,
+            lambda: note_text if notebook.select()==str(notes) else self.metadata_canvas)
+        self.refresh_metadata_browser()
+
+    @staticmethod
+    def metadata_preview(value):
+        text = str(value).replace('\n',' ')
+        return text if len(text)<=110 else text[:107]+'…'
+
+    def show_metadata_value(self,key):
+        value = self.current_metadata_fields.get(key,'N/A')
+        window = tk.Toplevel(self.metadata_window if getattr(self,'metadata_window',None) is not None and self.metadata_window.winfo_exists() else self.editor)
+        window.title('Metadata value')
+        window.geometry('800x440')
+        ttk.Label(window,text=key,wraplength=760).pack(anchor='w',padx=12,pady=8)
+        text = tk.Text(window,wrap='word',padx=10,pady=10)
+        scroll = ttk.Scrollbar(window,command=text.yview)
+        text.configure(yscrollcommand=scroll.set)
+        scroll.pack(side='right',fill='y')
+        text.pack(fill='both',expand=True)
+        text.insert('1.0',value)
+        text.configure(state='disabled')
+        window.metadata_wheel = MetadataWheelRegion(window, lambda:text)
+
+    def show_editor_field_value(self,event):
+        item=self.readings.identify_row(event.y)
+        if item:
+            key=self.readings.item(item,'values')[0]
+            self.show_metadata_value(key)
+        return 'break'
+
+    def persist_metadata_visibility(self):
+        try:
+            write_visibility(self.output,self.visible_fields)
+        except OSError as exc:
+            messagebox.showerror('Could not save display choices',str(exc),parent=self.metadata_window)
+        self.render()
+
+    def toggle_metadata_field(self,key,variable):
+        if variable.get() and key not in self.visible_fields:
+            self.visible_fields.append(key)
+        elif not variable.get() and key in self.visible_fields:
+            self.visible_fields.remove(key)
+        self.persist_metadata_visibility()
+
+    def reset_metadata_visibility(self):
+        self.visible_fields = DEFAULT_FIELDS.copy()
+        self.persist_metadata_visibility()
+        self.refresh_metadata_browser()
+
+    def change_metadata_page(self,delta):
+        self.metadata_page=max(0,min(self.metadata_pages-1,self.metadata_page+delta))
+        self.refresh_metadata_browser(reset=False)
+
+    def refresh_metadata_browser(self,reset=True):
+        if reset: self.metadata_page=0
+        window=self.metadata_window
+        window.title('Scan metadata — '+self.records[self.index]['image'])
+        query=self.metadata_search.get().strip().lower()
+        fields=self.current_metadata_fields
+        keys=[key for key,value in fields.items() if not query or query in key.lower() or query in str(value).lower()]
+        self.metadata_pages=max(1,math.ceil(len(keys)/40))
+        start=self.metadata_page*40
+        self.metadata_count.set(f'{len(keys)} matching fields • Page {self.metadata_page+1}/{self.metadata_pages} • {len(self.visible_fields)} shown in editor')
+        for child in self.metadata_body.winfo_children(): child.destroy()
+        self.metadata_value_vars={}
+        self.metadata_switch_vars=[]
+        for key in keys[start:start+40]:
+            row=ttk.Frame(self.metadata_body,padding=(4,6))
+            row.pack(fill='x')
+            variable=tk.BooleanVar(value=key in self.visible_fields)
+            self.metadata_switch_vars.append(variable)
+            ttk.Checkbutton(row,text='Show',variable=variable,
+                            command=lambda k=key,v=variable:self.toggle_metadata_field(k,v)).pack(side='left',anchor='n')
+            ttk.Label(row,text=key,wraplength=390,width=48).pack(side='left',anchor='n',padx=8)
+            value=tk.StringVar(value=self.metadata_preview(fields[key]))
+            self.metadata_value_vars[key]=value
+            ttk.Button(row,textvariable=value,command=lambda k=key:self.show_metadata_value(k)).pack(side='left',fill='x',expand=True,anchor='n')
+        self.metadata_wheel.attach()
+        self.metadata_wheel.motion = PixelScrollAccumulator()
+        self.metadata_canvas.yview_moveto(0)
+
 
     def click(self, event):
         self.canvas.focus_set()

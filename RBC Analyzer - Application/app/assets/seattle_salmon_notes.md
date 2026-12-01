@@ -1,0 +1,7 @@
+# Seattle salmon sprite
+
+Simplified using the built-in image_gen tool, with the existing salmon as edit target and seattle_skyline.png as the style/palette reference. Transparent cutout rendered at 72 pixels wide with nearest-neighbor scaling. Existing bouncing animation retained.
+
+## Final prompt
+
+Use case: style-transfer. Image 1 is the salmon EDIT TARGET. Image 2 is STYLE/PALETTE REFERENCE ONLY, the existing pixel-art Seattle skyline backdrop. Simplify the salmon into a clean chunky low-resolution pixel-art game sprite matching that backdrop. One entire salmon in horizontal side view, head facing RIGHT, forked tail LEFT. Keep salmon silhouette and small triangular fins, one tiny dark eye, a single simple gill stroke. Very limited palette of about 8 flat colors sampled in spirit from the skyline: deep navy outline/back, teal blue upper body, muted blue gray silver body, warm cream belly, a small muted salmon-pink stripe. Large deliberate square pixel clusters, think native 48 by 20 pixels enlarged with nearest-neighbor. NO scales texture, NO tiny speckles, NO glossy realistic rendering, NO gradients, NO complex highlights, NO open aggressive mouth, NO photo details. Simple relaxed fish recognizable at 72 screen pixels wide. Entire body and fins inside frame with even transparent padding. Transparent background must remain transparent. No skyline inserted, no scene, no text, no border, no shadows.

@@ -79,3 +79,38 @@ class MouseScrollingTests(unittest.TestCase):
         self.assertIn('<MouseWheel>',bound)
         self.assertIn('<Shift-MouseWheel>',bound)
         self.assertIn('<TouchpadScroll>',bound)
+
+class MetadataScrollingTests(unittest.TestCase):
+    def region(self,target):
+        from rbc_app import MetadataWheelRegion
+        region=MetadataWheelRegion.__new__(MetadataWheelRegion)
+        region.motion=PixelScrollAccumulator()
+        region.target=lambda:target
+        return region
+
+    def test_metadata_child_gestures_move_canvas_in_pixels(self):
+        canvas=Mock()
+        canvas.winfo_class.return_value='Canvas'
+        canvas.tk.splitlist.return_value=(0,0,1000,5000)
+        canvas.xview.return_value=(.1,.4)
+        canvas.yview.return_value=(.2,.4)
+        region=self.region(canvas)
+        self.assertEqual(region.scroll(event(packed(-4,-7)),precise=True),'break')
+        canvas.xview_moveto.assert_called_once_with(.1+4/1000)
+        canvas.yview_moveto.assert_called_once_with(.2+7/5000)
+
+    def test_metadata_text_gentle_gestures_accumulate_and_zero_stays_put(self):
+        text=Mock()
+        text.winfo_class.return_value='Text'
+        text.count.return_value=(1000,)
+        text.yview.return_value=(.2,.5)
+        region=self.region(text)
+        from unittest.mock import patch
+        with patch('rbc_app.wheel_pixels',return_value=(0,.25)):
+            for _ in range(3):region.scroll(event())
+            text.yview_moveto.assert_not_called()
+            region.scroll(event())
+            text.yview_moveto.assert_called_once_with(.201)
+        text.reset_mock()
+        region.scroll(event(0))
+        text.yview_moveto.assert_not_called()
