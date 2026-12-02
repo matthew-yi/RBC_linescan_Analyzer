@@ -1,0 +1,17 @@
+[
+  "Date",
+  "Time",
+  "RBC count",
+  "Frame period",
+  "Flux",
+  "Lineal density",
+  "Velocity",
+  "Speed QC",
+  "Detection QC",
+  "Streak angle",
+  "Spatial scale",
+  "Line period",
+  "Automatic RBC count",
+  "Timing source",
+  "Image filename"
+]

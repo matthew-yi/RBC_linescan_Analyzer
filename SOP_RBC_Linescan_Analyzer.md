@@ -1,6 +1,6 @@
 # RBC Linescan Analyzer — Simple SOP
 
-**Updated: December 1, 2026**
+**Updated: December 2, 2026**
 
 ## 1. Set up once
 
@@ -34,7 +34,14 @@ Click **Run entire folder** and wait. Leave the app open. The editor opens autom
 
 The red lines mark the RBC streaks the app counted. Check the entire image from top to bottom. Each RBC streak should have one red line: add missing lines and remove extra ones.
 
-Select **Add / remove RBC lines**, then:
+Select **Add / remove RBC lines**, then choose a selection mode:
+
+- **Circle selection** (default): a ring follows your cursor. Use **Circle size** to change its diameter from 8 to 160 screen pixels. Every red line intersecting the ring highlights yellow; right-click removes all highlighted lines. One click on **Undo** restores the entire group.
+- **Point selection**: use a small, precise click area instead of a ring. Right-click removes only the nearest line.
+
+Left-click adds one line at the cursor center in either mode. Circle size stays the same on screen when you zoom. The ring and yellow highlight are display guides and are not saved in annotated images.
+
+Then:
 
 | What you want to do | How |
 | --- | --- |

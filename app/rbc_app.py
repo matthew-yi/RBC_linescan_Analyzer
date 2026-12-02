@@ -14,8 +14,48 @@ from datetime import datetime
 from contextlib import ExitStack
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
+from native_cursor import NativeCircleCursor
 from metadata_browser import metadata_for_record, editor_fields, read_visibility, write_visibility, DEFAULT_FIELDS
 from rbc_workflow import prepare, build_macro, import_detections, save_session, speed_measurement, streak_slope, lineal_density, restore_acquisition_metadata
+
+
+def streak_segment(intercept, slope, width, height):
+    """Visible portion of y=intercept-x*slope in original image coordinates."""
+    if width <= 0 or height <= 0:
+        return None
+    low, high = 0.0, float(width-1)
+    if slope:
+        edges = sorted((intercept/slope, (intercept-height+1)/slope))
+        low, high = max(low, edges[0]), min(high, edges[1])
+    elif not 0 <= intercept <= height-1:
+        return None
+    if low > high:
+        return None
+    return low, intercept-low*slope, high, intercept-high*slope
+
+
+def streaks_in_radius(peaks, x, y, slope, width, height, scale, radius):
+    """Visible line segments intersecting the screen-space selection circle."""
+    hits = []
+    for peak in peaks:
+        segment = streak_segment(peak, slope, width, height)
+        if segment is None:
+            continue
+        ax, ay, bx, by = segment
+        vx, vy = bx-ax, by-ay
+        length2 = vx*vx+vy*vy
+        t = max(0,min(1,((x-ax)*vx+(y-ay)*vy)/length2)) if length2 else 0
+        distance = math.hypot(x-ax-t*vx,y-ay-t*vy)*scale
+        if distance <= radius:
+            hits.append((distance, peak))
+    hits.sort(key=lambda hit:hit[0])
+    return [peak for distance,peak in hits]
+
+
+def nearest_streak(peaks, x, y, slope, width, height, scale, radius):
+    """Pick one visible segment within a radius measured in display pixels."""
+    hits = streaks_in_radius(peaks,x,y,slope,width,height,scale,radius)
+    return hits[0] if hits else None
 
 
 def create_run_folder(source):
@@ -301,7 +341,21 @@ class MetadataWheelRegion:
         dx, dy = self.motion.take(dx, dy)
         target = self.target()
         if dy or dx:
-            if target.winfo_class() == 'Text':
+            if target.winfo_class() == 'Treeview':
+                # Treeview scrolls by whole rows. Keep sub-row motion so gentle
+                # trackpad gestures are not lost or rounded into big jumps.
+                row_height = max(1,getattr(self,'row_height',20))
+                self.row_motion = getattr(self,'row_motion',0.0) + dy/row_height
+                rows = math.trunc(self.row_motion)
+                self.row_motion -= rows
+                if rows:
+                    target.yview_scroll(rows,'units')
+                if dx:
+                    columns = target.tk.splitlist(target.cget('columns'))
+                    total = sum(int(target.column(c,'width')) for c in columns)
+                    if total:
+                        target.xview_moveto(target.xview()[0]+dx/total)
+            elif target.winfo_class() == 'Text':
                 # Text has no pixel scroll unit on older Tk. Its display-pixel
                 # count lets small gestures move by a fraction of the document.
                 count = target.count('1.0', 'end', 'ypixels')
@@ -1039,6 +1093,11 @@ class App:
         self.measurements = tk.StringVar(value='')
         self.acquisition_label = tk.StringVar(value='')
         self.tool = tk.StringVar(value='add')
+        self.selection_mode = tk.StringVar(value='circle')
+        self.circle_diameter = tk.DoubleVar(value=24)
+        self.circle_size_label = tk.StringVar(value='Circle size: 24 px')
+        self.selection_pointer = None
+        self.native_selection_cursor = NativeCircleCursor()
         self._space_pan = False
         self.shortcut_tag = f'RBCEditorKeys{id(self)}'
         self.show_lines = tk.BooleanVar(value=True)
@@ -1069,6 +1128,18 @@ class App:
             button = ttk.Radiobutton(sidebar, text=label, variable=self.tool, value=mode, command=self.render)
             button.pack(anchor='w', pady=3)
             self.review_buttons.append(button)
+        selection = ttk.Frame(sidebar)
+        selection.pack(fill='x', pady=(2, 4))
+        for label, value in [('Point selection','point'),('Circle selection','circle')]:
+            control = ttk.Radiobutton(selection,text=label,variable=self.selection_mode,
+                                      value=value,command=self.selection_changed)
+            control.pack(side='left')
+            self.review_buttons.append(control)
+        self.surface(sidebar,label=True,textvariable=self.circle_size_label).pack(anchor='w')
+        self.circle_size_control = ttk.Scale(sidebar,from_=8,to=160,variable=self.circle_diameter,
+                                             command=self.selection_changed)
+        self.circle_size_control.pack(fill='x',pady=(0,4))
+        self.review_buttons.append(self.circle_size_control)
         bc = ttk.LabelFrame(sidebar, text='Brightness / Contrast', padding=6)
         bc.pack(fill='x', pady=8)
         for label, variable, low, high in [('Brightness', self.brightness, -127, 127),
@@ -1101,7 +1172,7 @@ class App:
         check = ttk.Checkbutton(sidebar, text='Show RBC lines', variable=self.show_lines, command=self.render)
         check.pack(anchor='w', pady=10)
         self.review_buttons.append(check)
-        self.surface(sidebar, label=True, text='Left click: add • Right click: remove\nHold Space: pan\n+ / −: zoom • Wheel: scroll\nCtrl + wheel: zoom', justify='left').pack(anchor='w', pady=8)
+        self.surface(sidebar, label=True, text='Left click: add • Right click: remove selected\nCircle size is in screen pixels\nHold Space: pan\n+ / −: zoom • Wheel: scroll\nCtrl + wheel: zoom', justify='left').pack(anchor='w', pady=8)
         self.editor_terminal = CyberTerminal(sidebar, height=64)
         self.theme_terminals.append(self.editor_terminal)
         self.editor_sidebar = sidebar
@@ -1132,6 +1203,9 @@ class App:
         self.canvas.bind('<Button-2>', self.remove)
         self.canvas.bind('<Control-Button-1>', self.remove)
         self.canvas.bind('<Configure>', self.resize_editor)
+        self.canvas.bind('<Motion>', self.update_selection_cursor)
+        self.canvas.bind('<Enter>', self.update_selection_cursor)
+        self.canvas.bind('<Leave>', self.hide_selection_cursor)
         modifiers = ('Control', 'Command') if sys.platform == 'darwin' else ('Control',)
         for modifier in modifiers:
             self.editor.bind(f'<{modifier}-z>', lambda event:self.undo_edit())
@@ -1146,6 +1220,8 @@ class App:
             self.editor.bind_class(self.shortcut_tag, f'<KeyPress-{key}>', lambda event:self.key_zoom(1/1.5))
         self.editor.bind('<FocusOut>', self.editor_focus_out)
         self.bind_editor_scroll(self.editor)
+        self.readings_wheel = MetadataWheelRegion(readings, lambda:self.readings)
+        self.readings_wheel.row_height = int(self.style.lookup('Treeview','rowheight') or 20)
 
     def bind_editor_scroll(self, widget):
         widget.bindtags((self.shortcut_tag,) + widget.bindtags())
@@ -1182,11 +1258,13 @@ class App:
         if self.records and not self.busy:
             self._space_pan = True
             self.canvas.configure(cursor='fleur')
+            self.update_selection_cursor()
         return 'break'
 
     def stop_space_pan(self, event=None):
         self._space_pan = False
         self.canvas.configure(cursor='fleur' if self.active_tool() == 'pan' else 'crosshair')
+        self.update_selection_cursor()
         return 'break'
 
     def editor_focus_out(self, event):
@@ -1216,6 +1294,8 @@ class App:
                 self.wheel_accumulator=PixelScrollAccumulator()
             dx,dy=self.wheel_accumulator.take(dx,dy)
             scroll_canvas_pixels(self.canvas,dx,dy)
+            if hasattr(self,'selection_mode'):
+                self.update_selection_cursor()
         return 'break'
 
     def flush_wheel_zoom(self):
@@ -1247,6 +1327,7 @@ class App:
         self.open_editor_button.configure(state='normal' if self.records and not busy else 'disabled')
         for button in self.review_buttons:
             button.configure(state='normal' if self.records and not busy else 'disabled')
+        self.circle_size_control.configure(state='normal' if self.records and not busy and self.selection_mode.get()=='circle' else 'disabled')
 
     def run(self):
         if self.records and not self.save():
@@ -1427,6 +1508,7 @@ class App:
         self.render()
         self.canvas.xview_moveto(0)
         self.canvas.yview_moveto(0)
+        self.update_selection_cursor()
 
     def fit_image(self):
         if not self.records: return
@@ -1435,6 +1517,7 @@ class App:
         self.render()
         self.canvas.xview_moveto(0)
         self.canvas.yview_moveto(0)
+        self.update_selection_cursor()
 
     def zoom(self, factor):
         if self.records:
@@ -1448,6 +1531,7 @@ class App:
         self.render()
         height = max(self.canvas.winfo_height(), round(self.image.height*self.scale))
         self.canvas.yview_moveto(max(0, (center_y*self.scale-self.canvas.winfo_height()/2)/height))
+        self.update_selection_cursor()
 
     def render(self):
         if not self.records or not hasattr(self, 'image'): return
@@ -1468,6 +1552,7 @@ class App:
         self.canvas.coords('bitmap', self.origin_x, 0)
         self.canvas.delete('lines')
         rec = self.records[self.index]
+        self.selection_peaks = sorted(rec['peaks'])
         slope = streak_slope(rec)
         if self.show_lines.get() and slope is not None:
             for y in rec['peaks']:
@@ -1492,6 +1577,7 @@ class App:
         for key, variable in getattr(self, 'metadata_value_vars', {}).items():
             variable.set(self.metadata_preview(fields.get(key,'N/A')))
         self.canvas.configure(cursor='fleur' if self.active_tool() == 'pan' else 'crosshair')
+        self.update_selection_cursor()
 
     def show_speed_details(self):
         if not self.records:
@@ -1642,6 +1728,98 @@ class App:
         self.metadata_canvas.yview_moveto(0)
 
 
+    def selection_radius(self):
+        return max(4,min(80,self.circle_diameter.get()/2)) if self.selection_mode.get()=='circle' else 4
+
+    def selection_changed(self, value=None):
+        diameter = round(self.circle_diameter.get())
+        self.circle_size_label.set(f'Circle size: {diameter} px (diameter)')
+        self.circle_size_control.configure(state='normal' if self.selection_mode.get()=='circle' and not self.busy else 'disabled')
+        self.update_selection_cursor()
+
+    def restore_selection_cursor(self):
+        native = getattr(self,'native_selection_cursor',None)
+        if native is not None and native.active:
+            native.restore()
+            self.canvas.configure(cursor='fleur' if self.active_tool()=='pan' else 'crosshair')
+
+    def hide_selection_cursor(self, event=None):
+        self.restore_selection_cursor()
+        self.selection_pointer = None
+        self.canvas.itemconfigure('selection_cursor', state='hidden')
+
+    def update_selection_cursor(self, event=None):
+        if (not self.records or self.busy or self.active_tool()=='pan' or
+                not hasattr(self,'image')):
+            self.restore_selection_cursor()
+            self.canvas.itemconfigure('selection_cursor',state='hidden')
+            return
+        # Read the current OS pointer, rather than replaying coordinates from
+        # motion events queued while a theme frame was being rendered.
+        if event is not None:
+            px = self.canvas.winfo_pointerx()-self.canvas.winfo_rootx()
+            py = self.canvas.winfo_pointery()-self.canvas.winfo_rooty()
+            self.selection_pointer = (px,py)
+        if self.selection_pointer is None:
+            return
+        px, py = self.selection_pointer
+        cx, cy = self.canvas.canvasx(px), self.canvas.canvasy(py)
+        x, y = (cx-self.origin_x)/self.scale, cy/self.scale
+        if not (0<=px<self.canvas.winfo_width() and 0<=py<self.canvas.winfo_height() and
+                0<=x<self.image.width and 0<=y<self.image.height):
+            self.restore_selection_cursor()
+            self.canvas.itemconfigure('selection_cursor',state='hidden')
+            return
+        if not hasattr(self,'selection_items'):
+            self.selection_items = {
+                'highlight':self.canvas.create_line(0,0,0,0,fill='#ffd166',width=2,tags='selection_cursor',state='hidden'),
+                'outer':self.canvas.create_oval(0,0,0,0,outline='#101010',width=4,tags='selection_cursor',state='hidden'),
+                'inner':self.canvas.create_oval(0,0,0,0,outline='#ffffff',width=2,tags='selection_cursor',state='hidden'),
+                'point':self.canvas.create_oval(0,0,0,0,fill='#ffffff',outline='#101010',tags='selection_cursor',state='hidden')}
+            self.selection_highlights = [self.selection_items['highlight']]
+        items=self.selection_items
+        radius = self.selection_radius()
+        circle = self.selection_mode.get()=='circle'
+        native = getattr(self,'native_selection_cursor',None)
+        system_ring = circle and native is not None and native.show(radius*2)
+        if not circle:
+            self.restore_selection_cursor()
+        for key in ('outer','inner'):
+            self.canvas.coords(items[key],cx-radius,cy-radius,cx+radius,cy+radius)
+            self.canvas.itemconfigure(items[key],state='normal' if circle and not system_ring else 'hidden')
+        self.canvas.coords(items['point'],cx-2,cy-2,cx+2,cy+2)
+        self.canvas.itemconfigure(items['point'],state='hidden' if circle else 'normal')
+        rec=self.records[self.index]
+        slope=streak_slope(rec)
+        hits=[]
+        if slope is not None and self.show_lines.get():
+            # Parallel lines outside this intercept interval cannot touch the
+            # cursor. Bisect avoids testing every streak on each movement.
+            from bisect import bisect_left, bisect_right
+            intercept=y+x*slope
+            tolerance=radius*math.hypot(1,slope)/self.scale
+            peaks=self.selection_peaks
+            candidates=peaks[bisect_left(peaks,intercept-tolerance):bisect_right(peaks,intercept+tolerance)]
+            hits=streaks_in_radius(candidates,x,y,slope,self.image.width,self.image.height,self.scale,radius)
+            if not circle:
+                hits=hits[:1]
+        # Reuse a pool of highlight items so bulk preview does not recreate
+        # canvas graphics on each mouse movement.
+        while len(self.selection_highlights)<len(hits):
+            item=self.canvas.create_line(0,0,0,0,fill='#ffd166',width=2,
+                                         tags='selection_cursor',state='hidden')
+            self.canvas.tag_lower(item,items['outer'])
+            self.selection_highlights.append(item)
+        for index,item in enumerate(self.selection_highlights):
+            if index>=len(hits):
+                self.canvas.itemconfigure(item,state='hidden')
+                continue
+            ax,ay,bx,by=streak_segment(hits[index],slope,self.image.width,self.image.height)
+            self.canvas.coords(item,self.origin_x+ax*self.scale,ay*self.scale,
+                               self.origin_x+bx*self.scale,by*self.scale)
+            self.canvas.itemconfigure(item,state='normal')
+        self.canvas.tag_raise('selection_cursor')
+
     def click(self, event):
         self.canvas.focus_set()
         if self.active_tool() == 'pan':
@@ -1667,11 +1845,14 @@ class App:
         peaks = rec['peaks']
         before = peaks.copy()
         if remove:
-            if peaks:
-                nearest = min(peaks, key=lambda p:abs(p-intercept))
-                # Screen-space perpendicular distance: avoid removing a distant line.
-                if abs(nearest-intercept)*self.scale/math.sqrt(1+slope*slope)<=12:
-                    peaks.remove(nearest)
+            hits = streaks_in_radius(peaks,x,y,slope,self.image.width,self.image.height,
+                                    self.scale,self.selection_radius())
+            if self.selection_mode.get()=='point':
+                if hits:
+                    peaks.remove(hits[0])
+            elif hits:
+                selected=set(hits)
+                peaks[:]=[peak for peak in peaks if peak not in selected]
         elif not any(abs(p-intercept)<.5 for p in peaks):
             peaks.append(intercept)
             peaks.sort()

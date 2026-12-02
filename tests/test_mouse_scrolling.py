@@ -114,3 +114,29 @@ class MetadataScrollingTests(unittest.TestCase):
         text.reset_mock()
         region.scroll(event(0))
         text.yview_moveto.assert_not_called()
+
+    def test_measurement_table_accumulates_small_trackpad_deltas_into_rows(self):
+        tree=Mock()
+        tree.winfo_class.return_value='Treeview'
+        region=self.region(tree)
+        region.row_height=20
+        for _ in range(19):region.scroll(event(packed(0,-1)),precise=True)
+        tree.yview_scroll.assert_not_called()
+        self.assertEqual(region.scroll(event(packed(0,-1)),precise=True),'break')
+        tree.yview_scroll.assert_called_once_with(1,'units')
+        tree.cget.assert_not_called()
+        tree.reset_mock()
+        region.scroll(event(0))
+        tree.yview_scroll.assert_not_called()
+
+    def test_measurement_table_regular_mouse_and_horizontal_trackpad(self):
+        tree=Mock()
+        tree.winfo_class.return_value='Treeview'
+        tree.tk.splitlist.return_value=('field','value')
+        tree.column.side_effect=lambda col,key:100
+        tree.xview.return_value=(.1,.6)
+        region=self.region(tree)
+        region.scroll(event(-120))
+        tree.yview_scroll.assert_called_once_with(2,'units')
+        region.scroll(event(packed(-5,0)),precise=True)
+        tree.xview_moveto.assert_called_once_with(.125)

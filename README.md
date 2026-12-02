@@ -219,3 +219,15 @@ New runs preserve available environment files in `collected_env`. Metadata is ex
 The metadata window now uses pixel-based scrolling across labels, Show switches and value buttons, with fractional movement accumulation and support for macOS wheel and newer Tk TouchpadScroll events. The same handling applies to calibration notes and full-value popups. Dynamically created search/page rows inherit the bindings; events are consumed before native widget handlers to avoid duplicate scrolling.
 
 The active Seattle salmon uses a simpler chunky pixel silhouette with navy, teal, silver, cream, and muted pink colors matching the skyline artwork. Its bounce on the white bar is retained.
+
+## Point and circle selection
+
+The editor offers **Point selection** for precise clicks and **Circle selection** (default) with a visible cursor ring. **Circle size** adjusts the screen diameter from 8 to 160 px (default 24 px). The nearest visible line within the selection area highlights yellow, and right-click removes only that line; left-click adds one line at the center in either mode. Point mode uses a 4 px hit radius. Selection size is independent of zoom, and matching uses the actual line segments clipped to image bounds. Undo supports removals and additions. Cursor guides hide during panning and when leaving the image and are never exported.
+
+Cursor tracking now reuses persistent canvas items, reads the live pointer location to avoid replaying queued motion coordinates, and limits hover matching to nearby sorted line intercepts. Circle size, selection behavior, and saved annotations are unchanged.
+
+On macOS, circle selection now uses a custom NSCursor with a Retina ring and center crosshair. macOS moves the ring independently of the Tk event loop and theme rendering. The canvas hover highlight remains separate. Point mode, pan, and leaving the image restore the normal cursor. Other platforms retain the canvas ring fallback. No extra Python dependencies are required.
+
+Circle selection now highlights every visible line intersecting its ring and right-click removes all highlighted lines in one undoable action. Point selection still removes only the nearest line. Left-click adds one line in either mode.
+
+The editor Measurement table now consumes trackpad, Magic Mouse, and mouse-wheel gestures within its own panel instead of panning the scan. High-resolution vertical deltas accumulate into table rows, and sideways gestures pan the table horizontally when needed. Metadata lists, notes, and full-value windows retain their existing high-resolution scrolling support.
