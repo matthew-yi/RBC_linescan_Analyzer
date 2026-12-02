@@ -1640,7 +1640,7 @@ class App:
         docs_toolbar = ttk.Frame(notes)
         docs_toolbar.pack(fill='x',pady=(0,8))
         ttk.Label(docs_toolbar,text='Document:').pack(side='left')
-        self.documentation_choice = tk.StringVar(value='Simple SOP' if 'Simple SOP' in self.documentation_documents else 'Measurements and calibration')
+        self.documentation_choice = tk.StringVar(value='SOP' if 'SOP' in self.documentation_documents else 'Measurements and calibration')
         documents = ttk.Combobox(docs_toolbar,textvariable=self.documentation_choice,
                                  values=list(self.documentation_documents),state='readonly',width=38)
         documents.pack(side='left',padx=8)

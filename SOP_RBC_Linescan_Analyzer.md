@@ -1,124 +1,191 @@
-# RBC Linescan Analyzer — Simple SOP
+STANDARD OPERATING PROCEDURE / SHIH LAB  
+# RBC Linescan Analyzer - SOP
+Matthew Yi, Shih Lab  
+## First time setup
+1. Drag and drop the folder “RBC Linescan Analyzer” in the Matthew Data Helens Drive into a local folder, such as  
+desktop  
+2. Install python 3.10 and Fiji  
+3. Open First Time Setup.command (MacOS) or First Time Setup.bat (Windows)  
+## Opening the app and choosing images
+1. Open Launch RBC Analyzer.command (MacOS) or Launch RBC Analyzer.bat (Windows)  
+2. Beside Original Scan Folder, click Browse  
+3. Select the experiment folder containing the linescans  
+## Running the Linescan Analyzer Algorithm
+1. Before running, check:  
+a. Fiji Executable - app should be pathed to Fiji  
+b. Fallback duration - used if the scan timing is not available  
+c. Simultaneous images - increasing the number speeds up analysis but uses more CPU  
+d. Appearance - Fun themes. Doesn’t affect analysis  
+2. Click “Run Entire Folder” and wait until the editor window opens  
+## Review and Correct Scans
+The red lines mark the RBC streaks the algorithm counted. Check the entire image from top to bottom. Each RBC  
+streak should have one red line.  
+Select “Add/Remove RBC Lines”, then choose a selection tool  
+a. Circle Selection - Adjustable diameter and used to highlight multiple lines  
+b. Point Selection - Precise clicking  
+SHIH LAB / RBC LINESCAN ANALYZER 01  
 
-**Updated: December 2, 2026**
+STANDARD OPERATING PROCEDURE / SHIH LAB  
+What you want to do How  
+Add a missing line Left click - a line will be added where your cursor is  
+Remove an extra line Right click - a circle selection deletes all of the lines in the circle  
+Undo a mistake Click Undo  
+Move/Pan around the image Scroll using the scroll wheel or drag using the pan option  
+Zoom Click the zoom buttons or fit the image using “Fit to width” or “Fit to entire  
+image”  
+Remove all lines and count manually Click “Clear, edit manually”  
+Restore automatic lines Click “Revert to Original”  
+Adjust brightness and contrast Use the B&C slider and button  
+When the image is corrected, click “Save/Next”. Repeat for every image and the results will export automatically.  
+## Understanding the Results
+### Metadata in the editor
+1. Click the “Metadata” button to open a window showing the raw .xml file, switches for specific fields be shown in  
+the UI as well as relevant documentation  
+2. Date, Time, RBC Count, Frame Period, Flux, Lineal Density and Velocity are shown by default  
+## Finishing Analysis
+1. After checking every image, click finish/export. The app will also export automatically if you click next after  
+viewing the last image  
+2. Results are exported into 3 files  
+a. RBC_Final_Results.xlsx - results in an excel format  
+b. RBC_Final_Results.csv - results in a csv format  
+c. RBC_Annotated - annotated image files  
+## Resuming Analysis
+1. Annotations and Settings are saved, click “save” before closing  
+2. You can resume a review session by clicking on “Resume Saved Review…” and opening the session.json file in  
+the analysis folder created by the program  
+SHIH LAB / RBC LINESCAN ANALYZER 02  
 
-## 1. Set up once
+SUPPLEMENT A / DATA DICTIONARY  
+## Extracted metadata
+Source fields and their use in the application.  
+A1 Acquisition and calibration inputs  
+Field / source Meaning and extraction  
+Image filename; channel; unique # Filename includes extension; channel and acquisition identifier are parsed from  
+naming conventions. Unique # preserves leading zeros.  
+Line scan #; pixels/line Scan number from numbered filename (or ordered index); width from the preview  
+image.  
+Acquisition date / time PrairieView PVScan date/time; sequence time and matching frame relative-time  
+offset when available. No timezone is recorded.  
+Frame period (s) Matching frame PVStateValue: framePeriod. Manual fallback is used when  
+duration is nonpositive/missing.  
+Scan line period (s/row) Matching frame PVStateValue: scanLinePeriod. Interval between successive  
+image rows, including flyback.  
+Spatial scale (um/pixel) micronsPerPixel, XAxis; read from global state and matching frame, with frame  
+value taking precedence when present.  
+Line length (um) First available XML lineLength multiplied by spatial scale, when both are positive.  
+Stored internally, not a final results column.  
+A2 Raw metadata inventory  
+Source All available data captured by the browser  
+XML and ENV Source path, raw document text, all parsed element attributes, nonempty text and  
+tail text, with hierarchical paths and repeated-node indices.  
+TIFF Width, height, image mode, number of planes and every readable TIFF tag for  
+each plane (tag name/number and value).  
+OME Parsed XML attributes and text from TIFF ImageDescription (tag 270), when valid  
+XML.  
+Missing / unreadable sources Explicit status or read-error fields; cached per-image metadata in  
+metadata/<image>.json.  
+The exact raw field list varies by microscope acquisition and file contents. The ZIP contains application code, not a representative  
+scan dataset; therefore an exhaustive list of actual instrument-specific keys or values cannot be enumerated here. Raw metadata is  
+not independently validated.  
+SHIH LAB / RBC LINESCAN ANALYZER 03  
 
-1. Unzip **RBC Analyzer - Application.zip**. Keep everything in the extracted folder together.
-2. Install **Python 3.10 or newer** from [python.org](https://www.python.org/downloads/) and **Fiji** from [fiji.sc](https://fiji.sc/).
-3. Open **First Time Setup.command** on Mac or **First Time Setup.bat** on Windows.
-4. Stay connected to the internet and wait for **Python setup complete**.
+SUPPLEMENT A / DATA DICTIONARY  
+## Measurement & export fields
+Inventory of calculated, review and audit data.  
+A3 Measurements and review fields  
+Field(s) Definition  
+Automatic RBC count; final RBC count Number of automatically detected streaks; number remaining after manual review.  
+Lines added; lines removed; reviewed Differences between original and current detection lists; review completion status.  
+Streak angle (deg) One fitted angle per raw image, measured relative to horizontal.  
+Flux (RBCs/s); apparent speed  
+(mm/s); lineal density (RBCs/mm)  
+Calculated as described in Supplement B.  
+Detection QC / QC Flag; Speed QC;  
+Speed Method  
+Detector status, speed validity/review status and description of the  
+apparent-speed method.  
+Timing source / Duration Source Frame metadata or manual fallback.  
+Scan rate (lines/s) Reciprocal of scan line period. Working CSV only.  
+Inter-RBC CV Population standard deviation of consecutive detection intercept gaps divided by  
+mean gap; requires at least three detections and positive mean. Working CSV  
+only.  
+Legacy velocity (um/s); density  
+(RBCs/um)  
+Working CSV unit variants: speed in mm/s multiplied by 1000; density in  
+RBCs/mm divided by 1000.  
+A4 Where the information is stored  
+Output Contents  
+Excel: Results Image, Line scan #, Unique #, pixels/line, line scan period, total time, # of RBCs, #  
+RBCs/s, apparent speed, angle, scale, Speed QC, lineal density, acquisition  
+date/time and channel.  
+Final CSV / Excel: Review Details Image, automatic count, lines added/removed, final count, frame period, final flux,  
+reviewed, speed, angle, scale, scan line period, Speed QC, Speed Method,  
+acquisition date/time, channel, lineal density and Unique #.  
+Working CSVs / session.json Working measurements and audit fields; session also stores source, calibration  
+array, channel, angle, detection positions, original detections and review state.  
+linescan_periods_batch.tsv XML file, full path, sequence type, cycle, frame index, scanLinePeriod and  
+framePeriod.  
+SHIH LAB / RBC LINESCAN ANALYZER 04  
 
-Already set up on this computer? Skip to step 2.
+SUPPLEMENT B / MEASUREMENT METHODS  
+## How measurements are calculated
+Distance across columns; elapsed time down image rows.  
+B1 RBC detection and flux  
+The Fiji macro searches for a whole-image streak angle by maximizing projection variance (coarse 2-degree  
+steps, fine 0.2-degree refinement, approximately +/-80-degree search). It resolves slope sign and uses adaptive  
+smoothing and peak detection to identify RBC streaks. The editor allows manual correction of the resulting count.  
+Flux (RBCs/s) = N / T  
+N = reviewed RBC count; T = frame period (s).  
+B2 Apparent RBC velocity  
+Let s be spatial scale (um/pixel), p be scan line period (s/row), and theta be the fitted angle from horizontal. The  
+magnitude of the raw-image slope is |tan(theta)|, in rows per column. The inverse slope converts the measured  
+time increment into distance traveled.  
+Speed (mm/s) = s / [1000 x p x |tan(theta)|]  
+The factor 1000 converts micrometers to millimeters.  
+B3 Lineal density  
+Lineal density (RBCs/mm) = Flux / Speed  
+Both measurements must describe the same scan interval.  
+Worked example (illustrative): N = 48 RBCs, T = 1.464 s, s = 0.5 um/pixel, p = 0.001 s/row and theta = 45  
+degrees. Flux = 32.79 RBCs/s; speed = 0.50 mm/s; lineal density = 65.57 RBCs/mm.  
+B4 Quality control and interpretation  
+Speed QC Interpretation  
+OK (basic checks) Inputs pass basic validity checks; not proof of accuracy.  
+REVIEW Absolute angle <=2 or >=79 degrees, one detection, or flagged detector QC.  
+Finite estimates are retained for review.  
+N/A Invalid scale or line period, invalid/horizontal angle, no detections, blank image or  
+invalid numeric speed. Density is N/A if flux/speed is unavailable or speed is  
+nonpositive.  
+Speed is unsigned and whole-image averaged in the sense of a single fitted slope, not a time-resolved or per-cell velocity trace.  
+Scanner-motion correction is not applied. Stalls, curved streaks and changing flow require further review. Angle thresholds are  
+heuristics. Count edits change flux and density, not the fitted angle; a fallback frame duration does not calibrate speed.  
+SHIH LAB / RBC LINESCAN ANALYZER 05  
 
-## 2. Open the app and choose your images
-
-1. Open **Launch RBC Analyzer.command** on Mac or **Launch RBC Analyzer.bat** on Windows.
-2. Beside **Original scan folder**, click **Browse…**.
-3. Select the experiment folder containing your numbered scan folders. Keep the original OME TIFF linescan images (from any channel), matching XML files, and any ENV files together. The ENV files contain extra microscope settings.
-
-**Example:** For the sample data, select **Ag8 Baseline → L4 Line scans Baseline**. You do not need to collect or sort the files yourself. Any numbered channel is supported. If multiple channels are present, the app analyzes each channel image separately; the channel number is included in the results. Choose the images/channels appropriate for your RBC analysis.
-
-## 3. Check the settings and run
-
-| Setting | What to do |
-| --- | --- |
-| **Fiji executable** | Choose the Fiji program. On Mac, usually `/Applications/Fiji.app/Contents/MacOS/ImageJ-macosx`. On Windows, choose `ImageJ-win64.exe` inside the Fiji folder. |
-| **Fallback duration (seconds)** | Used only if scan timing is missing. Enter the actual scan duration if known; do not guess when metadata is missing. |
-| **Simultaneous images** | Start with **2**. Use **1** if your computer slows down. |
-| **Appearance** | Pick any theme you like. It does not change the results. |
-
-Click **Run entire folder** and wait. Leave the app open. The editor opens automatically when analysis finishes.
-
-## 4. Check each image
-
-The red lines mark the RBC streaks the app counted. Check the entire image from top to bottom. Each RBC streak should have one red line: add missing lines and remove extra ones.
-
-Select **Add / remove RBC lines**, then choose a selection mode:
-
-- **Circle selection** (default): a ring follows your cursor. Use **Circle size** to change its diameter from 8 to 160 screen pixels. Every red line intersecting the ring highlights yellow; right-click removes all highlighted lines. One click on **Undo** restores the entire group.
-- **Point selection**: use a small, precise click area instead of a ring. Right-click removes only the nearest line.
-
-Left-click adds one line at the cursor center in either mode. Circle size stays the same on screen when you zoom. The ring and yellow highlight are display guides and are not saved in annotated images.
-
-Then:
-
-| What you want to do | How |
-| --- | --- |
-| Add a missing line | **Left-click** the RBC streak. |
-| Remove an extra line | **Right-click** close to the red line. On Mac, **Control-click** also works. |
-| Undo a mistake | Click **Undo**. |
-| Move down the image | Scroll with your mouse or trackpad. You can also select **Pan image** and drag. |
-| See the whole scan | Click **Fit entire image**. Zoom in again to check details. |
-| Make the image easier to see | Adjust **Brightness / Contrast**. This only changes the display. |
-| Remove all lines and count manually | Click **Clear, edit manually**, then click each streak. |
-| Restore the automatic lines | Click **Revert to original**. This replaces your line edits. |
-
-When the image is correct, click **Save / Next**. Repeat for every image, including images that need no corrections. Use **Previous** to go back.
-
-**Important:** Added lines use the existing fitted angle. If that angle clearly does not follow the streaks, adding more lines will not fix it. Note the image name for further checking before using its measurements.
-
-## 5. Choose what appears in the editor
-
-Click **Metadata** below the **Measurement** panel to open the scan information window.
-
-1. Open the **Display switches** tab. Use **Search** to find a measurement or microscope setting by name or value.
-2. Use **Previous page** and **Next page** to browse long lists. Scroll within each page with a mouse, Magic Mouse, trackpad, or the scrollbar.
-3. Turn a field’s **Show** switch on to display it in the editor. Turn it off to hide it.
-4. Click a value to open its full text. You can select and copy that text.
-5. Click **Default fields** to restore the standard display.
-6. Open the **Metadata** tab to read the scan’s associated XML file as text. Use **Copy XML** to copy the complete file. This tab follows the image currently open in the editor.
-7. Open **Documentation** and choose a document to read the SOP, user guide, measurement notes, validation report, or asset notes. Use **Copy document** if needed. Close the window when done.
-
-**Shown by default:** Date, Time, RBC count, Frame period, Flux, Lineal density, and Velocity. Date and time appear above **LINESCAN TOOLS**; the other values appear in the scrollable **Measurement** panel. Double-click a value in that panel to open it in full.
-
-Your display choices apply to all scans in the same run and are remembered when you resume. Showing or hiding a field changes the display only; it does not change calculations or export columns.
-
-| Field | What it means |
-| --- | --- |
-| **Date / Time** | When the microscope acquired the scan. Date is year-month-day. Time uses a 24-hour clock: `14:05:30.250` means 2:05:30 PM plus a quarter-second. No timezone is recorded. |
-| **RBC count** | Number of red lines currently counted. |
-| **Frame period** | Duration of the scan, in seconds. |
-| **Flux** | RBC count divided by scan duration, in RBCs/second. |
-| **Velocity** | Apparent RBC speed from the fitted streak angle, in mm/second. |
-| **Lineal density** | Flux divided by apparent speed, in RBCs/mm. |
-
-The **Display switches** tab also lists available XML, ENV, and TIFF fields. The **Metadata** tab displays the associated XML text separately. **N/A** or **Not available** means the required value or source could not be read. Raw microscope settings may describe other channels or the overview image; they are not extra validated measurements.
-
-Search for **Speed QC** to check any **REVIEW** or **N/A** speed results. In **Documentation**, choose **Measurements and calibration** for formulas and limitations. Count edits update flux and density; they do not refit velocity.
-
-## 6. Export your results
-
-1. After checking every image, click **Finish / export**.
-2. If the app takes you to another image, that image still needs review. Check it and click **Save / Next**.
-3. When you see **Review complete**, open the new results folder beside your original experiment folder. Its name includes **RBC Analysis** and the run date/time.
-
-Your main files are:
-
-- **RBC_Final_Results.xlsx** — open this in Excel for the final measurements.
-- **RBC_Final_Results.csv** — the final measurements in CSV format.
-- **RBC_Annotated** — the images with your corrected red lines.
-
-The results include channel number, acquisition date/time, RBC count, flux, apparent speed, and derived lineal density. Check any **REVIEW** or **N/A** speed entries before using speed or density. The workbook’s **Measurement Notes** sheet explains these measurements. Count edits update flux and density; they do not refit speed.
-
-## 7. Stop now and continue later
-
-1. Click **Save** before closing.
-2. Next time, launch the app and click **Resume saved review…**.
-3. Select **session.json** inside that run’s results folder.
-
-Keep the entire results folder together, including `session.json`, `editor_fields.json`, and any `metadata` folder. Your selected display fields and cached metadata are stored there. Use **Resume saved review…** to continue an existing run; **Run entire folder** starts a new run.
-
-## 8. If something goes wrong
-
-| Problem | Try this |
-| --- | --- |
-| App will not open | Run **First Time Setup** on this computer and read any error message. |
-| No images found | Check that you selected the experiment folder containing the original OME TIFF linescan files. |
-| Fiji cannot be found | Use **Browse…** beside **Fiji executable** and select the Fiji program. |
-| Computer is struggling | On the next run, set **Simultaneous images** to **1**. |
-| Final Excel file is missing | Review every image, then click **Finish / export**. |
-| Metadata seems missing | Open **Metadata** and search for the field. Keep matching XML and ENV files with the original scans; older runs may not have every source. |
-| Analysis fails | Keep the error message and the run folder’s **fiji.log** or **fiji_worker_N.log** so the problem can be checked. |
-
-**Everyday checklist:** Open app → choose experiment folder → run → check every image → Save / Next → Finish / export → open Excel results.
+SUPPLEMENT C / VALIDATION & REFERENCES  
+## Validation and troubleshooting
+Implementation notes for responsible use.  
+C1 Documented baseline validation  
+The included validation report (November 11, 2026) describes an Ag8 baseline comparison of 84 unique scans. It  
+reports the following results; these checks were not rerun for this SOP.  
+Check Reported agreement  
+RBC count 84/84 scans; 10,436 RBCs in both outputs.  
+Frame period and corrected flux 84/84 scans for each; frame periods 1.1100-1.5912 s; no manual fallback.  
+Automatic annotation pixels 84/84 scans matched saved TIFFs.  
+The comparison establishes agreement with the supplied baseline, not independent manual-label accuracy or  
+validation of the current apparent-speed and density estimates.  
+C2 Troubleshooting  
+Problem Action  
+App does not launch Run First Time Setup and inspect any error message.  
+No images found Confirm the experiment folder contains the original linescan TIFFs.  
+Fiji cannot be found Browse to the Fiji executable.  
+Computer slows down Reduce simultaneous images to 1 on the next run.  
+Missing final Excel file Review all images and click Finish / export.  
+Missing metadata Keep matching XML and ENV files; inspect Metadata.  
+Analysis fails Retain error message and the run folder Fiji log(s).  
+C3 Source and reference notes  
+Implementation sources: app/rbc_workflow.py; app/metadata_browser.py; app/RBC_Linescan_Analyzer2.0.ijm;  
+app/extract_linescan_periods_batch_v2.py; app/rbc_app.py; app/docs/validation_notes.md; README.md. Inspected from the  
+supplied application ZIP.  
+Literature listed in the application Measurement Notes (not independently reviewed here): Kleinfeld et al. (1998),  
+doi:10.1073/pnas.95.26.15741; Drew et al. (2010), doi:10.1007/s10827-009-0159-1; Chaigneau et al. (2019),  
+doi:10.3389/fnins.2019.00644.  
+SHIH LAB / RBC LINESCAN ANALYZER 06
