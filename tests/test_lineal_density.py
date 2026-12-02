@@ -41,7 +41,7 @@ class LinealDensityTests(unittest.TestCase):
             with zipfile.ZipFile(out/'RBC_Final_Results.xlsx') as archive:
                 root=ET.fromstring(archive.read('xl/worksheets/sheet1.xml'))
                 cells={c.get('r'):c for c in root.findall('.//s:c',ns)}
-                self.assertEqual(cells['L3'].find('s:f',ns).text,'G3/H3')
-                self.assertAlmostEqual(float(cells['L3'].find('s:v',ns).text),100)
-                self.assertEqual(cells['L4'].find('s:is/s:t',ns).text,'N/A')
+                self.assertEqual(cells['M3'].find('s:f',ns).text,'H3/I3')
+                self.assertAlmostEqual(float(cells['M3'].find('s:v',ns).text),100)
+                self.assertEqual(cells['M4'].find('s:is/s:t',ns).text,'N/A')
                 self.assertIn('Lineal Density (RBCs/mm)',archive.read('xl/worksheets/sheet2.xml').decode())

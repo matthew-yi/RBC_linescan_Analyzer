@@ -15,9 +15,9 @@ Already set up on this computer? Skip to step 2.
 
 1. Open **Launch RBC Analyzer.command** on Mac or **Launch RBC Analyzer.bat** on Windows.
 2. Beside **Original scan folder**, click **Browse…**.
-3. Select the experiment folder containing your numbered scan folders. Keep the original Ch3 OME TIFF images, matching XML files, and any ENV files together. The ENV files contain extra microscope settings.
+3. Select the experiment folder containing your numbered scan folders. Keep the original OME TIFF linescan images (from any channel), matching XML files, and any ENV files together. The ENV files contain extra microscope settings.
 
-**Example:** For the sample data, select **Ag8 Baseline → L4 Line scans Baseline**. You do not need to collect or sort the files yourself.
+**Example:** For the sample data, select **Ag8 Baseline → L4 Line scans Baseline**. You do not need to collect or sort the files yourself. Any numbered channel is supported. If multiple channels are present, the app analyzes each channel image separately; the channel number is included in the results. Choose the images/channels appropriate for your RBC analysis.
 
 ## 3. Check the settings and run
 
@@ -62,11 +62,13 @@ When the image is correct, click **Save / Next**. Repeat for every image, includ
 
 Click **Metadata** below the **Measurement** panel to open the scan information window.
 
-1. Use **Search** to find a measurement or microscope setting by name or value.
+1. Open the **Display switches** tab. Use **Search** to find a measurement or microscope setting by name or value.
 2. Use **Previous page** and **Next page** to browse long lists. Scroll within each page with a mouse, Magic Mouse, trackpad, or the scrollbar.
 3. Turn a field’s **Show** switch on to display it in the editor. Turn it off to hide it.
 4. Click a value to open its full text. You can select and copy that text.
-5. Click **Default fields** to restore the standard display. Close the Metadata window when done.
+5. Click **Default fields** to restore the standard display.
+6. Open the **Metadata** tab to read the scan’s associated XML file as text. Use **Copy XML** to copy the complete file. This tab follows the image currently open in the editor.
+7. Open **Documentation** and choose a document to read the SOP, user guide, measurement notes, validation report, or asset notes. Use **Copy document** if needed. Close the window when done.
 
 **Shown by default:** Date, Time, RBC count, Frame period, Flux, Lineal density, and Velocity. Date and time appear above **LINESCAN TOOLS**; the other values appear in the scrollable **Measurement** panel. Double-click a value in that panel to open it in full.
 
@@ -81,9 +83,9 @@ Your display choices apply to all scans in the same run and are remembered when 
 | **Velocity** | Apparent RBC speed from the fitted streak angle, in mm/second. |
 | **Lineal density** | Flux divided by apparent speed, in RBCs/mm. |
 
-The window also contains available XML, ENV, and TIFF metadata. **N/A** or **Not available** means the required value or source could not be read. Raw microscope settings may describe other channels or the overview image; they are not extra validated measurements.
+The **Display switches** tab also lists available XML, ENV, and TIFF fields. The **Metadata** tab displays the associated XML text separately. **N/A** or **Not available** means the required value or source could not be read. Raw microscope settings may describe other channels or the overview image; they are not extra validated measurements.
 
-Search for **Speed QC** to check any **REVIEW** or **N/A** speed results. Open the **Speed / calibration notes** tab for formulas and limitations. Count edits update flux and density; they do not refit velocity.
+Search for **Speed QC** to check any **REVIEW** or **N/A** speed results. In **Documentation**, choose **Measurements and calibration** for formulas and limitations. Count edits update flux and density; they do not refit velocity.
 
 ## 6. Export your results
 
@@ -97,7 +99,7 @@ Your main files are:
 - **RBC_Final_Results.csv** — the final measurements in CSV format.
 - **RBC_Annotated** — the images with your corrected red lines.
 
-The results include acquisition date/time, RBC count, flux, apparent speed, and derived lineal density. Check any **REVIEW** or **N/A** speed entries before using speed or density. The workbook’s **Measurement Notes** sheet explains these measurements. Count edits update flux and density; they do not refit speed.
+The results include channel number, acquisition date/time, RBC count, flux, apparent speed, and derived lineal density. Check any **REVIEW** or **N/A** speed entries before using speed or density. The workbook’s **Measurement Notes** sheet explains these measurements. Count edits update flux and density; they do not refit speed.
 
 ## 7. Stop now and continue later
 
@@ -112,7 +114,7 @@ Keep the entire results folder together, including `session.json`, `editor_field
 | Problem | Try this |
 | --- | --- |
 | App will not open | Run **First Time Setup** on this computer and read any error message. |
-| No images found | Check that you selected the experiment folder containing the original Ch3 OME TIFF files. |
+| No images found | Check that you selected the experiment folder containing the original OME TIFF linescan files. |
 | Fiji cannot be found | Use **Browse…** beside **Fiji executable** and select the Fiji program. |
 | Computer is struggling | On the next run, set **Simultaneous images** to **1**. |
 | Final Excel file is missing | Review every image, then click **Finish / export**. |

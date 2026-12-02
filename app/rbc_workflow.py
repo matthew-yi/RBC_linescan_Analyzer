@@ -12,7 +12,7 @@ import zipfile
 from xml.sax.saxutils import escape
 import xml.etree.ElementTree as ET
 from pathlib import Path
-from collect_linescans_updated import collect_linescans
+from collect_linescans_updated import collect_linescans, is_linescan_image, is_source_image, image_channel
 from extract_linescan_periods_batch_v2 import extract_frame_level_values, sort_rows, write_rows, local_name
 
 
@@ -79,26 +79,32 @@ def acquisition_columns(rec):
             'Acquisition Time': rec.get('acquisition_time') or 'N/A'}
 
 
+def unique_scan_number(image):
+    """Acquisition ID after date/time, before cycle/channel/frame suffixes."""
+    match = re.search(r'LineScan-[^_]+-(\d+)(?=_Cycle|(?:\.ome)?\.tiff?$|$)', Path(image).name, re.I)
+    return match[1] if match else None
+
+
 def prepare(source: Path, output: Path, log=print):
     source, output = source.resolve(), output.resolve()
     if source == output or source.is_relative_to(output):
         raise ValueError('Output must not contain the source folder.')
-    folders = {name: output / name for name in ('collected_ome_tif', 'collected_xml', 'collected_ch3source', 'RBC_Annotated', 'previews', 'detections', 'analysis_input')}
+    folders = {name: output / name for name in ('collected_ome_tif', 'collected_xml', 'collected_source_tif', 'RBC_Annotated', 'previews', 'detections', 'analysis_input')}
     for folder in folders.values():
         folder.mkdir(parents=True, exist_ok=True)
     files = [p for p in source.rglob('*') if p.is_file() and not p.is_relative_to(output)]
-    images = [p for p in files if re.search(r'LineScan-.*_Cycle.*_Ch3_.*\.ome\.tiff?$', p.name, re.I)]
+    images = [p for p in files if is_linescan_image(p.name)]
     collected_sources = {}
-    if any(p.name.startswith('LineScan-') and p.name.endswith('.ome.tif') for p in images):
+    if any(p.name.lower().startswith('linescan-') for p in images):
         # Use the original collector, then consume its numbered images and XML.
         collected_sources = collect_linescans(source, output_dir=output, log=log)
         images = [p for p in collected_sources if p.parent == folders['collected_ome_tif']]
-        files = []  # The collector has already copied XML and Ch3Source files.
+        files = []  # The collector has already copied XML and overview source TIFF files.
     if not images:
         # Also accept a previously collected image folder.
-        images = [p for p in source.iterdir() if p.is_file() and p.name.lower().endswith(('.tif', '.tiff')) and 'ch3source' not in p.name.lower()]
+        images = [p for p in source.iterdir() if p.is_file() and p.name.lower().endswith(('.tif', '.tiff')) and not is_source_image(p.name)]
     if not images:
-        raise ValueError('No Ch3 OME TIFF linescans found in the selected folder.')
+        raise ValueError('No OME TIFF linescans found in the selected folder.')
     used = set()
     records, timing = [], []
     copied_xml = {}
@@ -156,7 +162,7 @@ def prepare(source: Path, output: Path, log=print):
                     timing.extend(extract_frame_level_values(xml_target))
                 except ValueError as exc:
                     log(str(exc))
-        record = dict(image=name, source=str(collected_sources.get(image, image)), meta=meta, angle=0, peaks=[], automatic_peaks=[], reviewed=False)
+        record = dict(image=name, source=str(collected_sources.get(image, image)), meta=meta, channel=image_channel(name), angle=0, peaks=[], automatic_peaks=[], reviewed=False)
         record.update(acquired)
         # Preserve the PrairieView environment alongside the collected XML.
         original = Path(record['source'])
@@ -171,9 +177,9 @@ def prepare(source: Path, output: Path, log=print):
                 shutil.copyfile(env, env_target)
         records.append(record)
     for src in files:
-        if src.name.lower().endswith('ch3source.tif'):
+        if is_source_image(src.name):
             name = f'{src.parent.name}_{src.name}'
-            dest = folders['collected_ch3source'] / name
+            dest = folders['collected_source_tif'] / name
             if dest.exists():
                 dest = dest.with_name(hashlib.sha256(str(src).encode()).hexdigest()[:10] + '_' + name)
             shutil.copyfile(src, dest)
@@ -318,7 +324,7 @@ def result_row(rec):
     gaps = [b-a for a,b in zip(peaks, peaks[1:])]
     mean = sum(gaps)/len(gaps) if gaps else 0
     cv = (sum((g-mean)**2 for g in gaps)/len(gaps))**.5 / mean if len(peaks)>=3 and mean>0 else None
-    return {'Image':rec['image'], 'RBC Count':len(peaks), 'Duration (s)':duration, 'Angle (deg)':finite_number(rec['angle']), 'Flux (RBCs/s)':flux, 'Velocity (um/s)':velocity, 'Lineal Density (RBCs/um)':flux/velocity if velocity and flux is not None else None, 'Inter-RBC CV':cv, 'Scan Rate (lines/s)':1/period if period is not None and period>0 else None, 'Scale (um/px)':scale if scale is not None and scale>0 else None, 'QC Flag':rec.get('qc', 'OK'), 'Reviewed':rec['reviewed'], 'Automatic Count':len(rec['automatic_peaks']), 'Duration Source':rec.get('duration_source', ''), **speed_columns(rec)}
+    return {'Image':rec['image'], 'RBC Count':len(peaks), 'Duration (s)':duration, 'Angle (deg)':finite_number(rec['angle']), 'Flux (RBCs/s)':flux, 'Velocity (um/s)':velocity, 'Lineal Density (RBCs/um)':flux/velocity if velocity and flux is not None else None, 'Inter-RBC CV':cv, 'Scan Rate (lines/s)':1/period if period is not None and period>0 else None, 'Scale (um/px)':scale if scale is not None and scale>0 else None, 'QC Flag':rec.get('qc', 'OK'), 'Reviewed':rec['reviewed'], 'Automatic Count':len(rec['automatic_peaks']), 'Duration Source':rec.get('duration_source', ''), **speed_columns(rec), 'Channel':image_channel(rec['image']), 'Unique #':unique_scan_number(rec['image'])}
 
 
 def save_session(records, output):
@@ -355,7 +361,9 @@ def final_rows(records):
                      'Final Flux (RBCs/s)': sum(final.values())/duration if duration is not None and duration > 0 else None,
                      'Reviewed': rec['reviewed'], **speed_columns(rec)})
         rows[-1].update(acquisition_columns(rec))
+        rows[-1]['Channel']=image_channel(rec['image'])
         rows[-1]['Lineal Density (RBCs/mm)']=lineal_density(rows[-1]['Final Flux (RBCs/s)'],rows[-1]['Apparent RBC Speed (mm/s)'])
+        rows[-1]['Unique #']=unique_scan_number(rec['image'])
     return rows
 
 
@@ -373,37 +381,38 @@ def export_final_results(records, output):
         writer.writerows({k: 'N/A' if v is None else v for k,v in row.items()} for row in rows)
     temp.replace(csv_path)
     ordered = sorted(records, key=lambda r: natural_key(r['image']))
-    headers = ['Line scan #', '# of lines', 'pixels/line', 'line scan period (s)',
+    headers = ['Image', 'Line scan #', 'Unique #', 'pixels/line', 'line scan period (s)',
                'total time (s)', '# of RBCs', '# RBCs/s',
                'Apparent RBC speed (mm/s)', 'Angle (deg)', 'Scale (um/px)', 'Speed QC',
-               'Lineal density (RBCs/mm)', 'Acquisition Date', 'Acquisition Time']
+               'Lineal density (RBCs/mm)', 'Acquisition Date', 'Acquisition Time', 'Channel']
     table = [[], headers]
     preview_indices = {id(rec): i for i, rec in enumerate(records)}
     for index, rec in enumerate(ordered, 1):
         match = re.search(r'(?:^|_)(\d+)_LineScan-', rec['image'])
         scan = int(match.group(1)) if match else index
-        width = height = None
+        width = None
         preview_index = preview_indices[id(rec)]
         preview = output / 'previews' / f'{preview_index}.png'
         if preview.exists():
             from PIL import Image
             with Image.open(preview) as image:
-                width, height = image.size
+                width = image.width
         duration,line_period=(finite_number(v) for v in rec['meta'][:2])
         count = len(rec['peaks'])
         number = index + 2
-        flux = ('formula', f'F{number}/E{number}', count/duration) if duration is not None and duration > 0 else None
+        flux = ('formula', f'G{number}/F{number}', count/duration) if duration is not None and duration > 0 else None
         speed=speed_measurement(rec)
-        speed_cell=('formula',f'J{number}/(1000*D{number}*ABS(TAN(RADIANS(I{number}))))',speed['mm_s']) if speed['mm_s'] is not None else None
+        speed_cell=('formula',f'K{number}/(1000*E{number}*ABS(TAN(RADIANS(J{number}))))',speed['mm_s']) if speed['mm_s'] is not None else None
         density=rows[index-1]['Lineal Density (RBCs/mm)']
-        density_cell=('formula',f'G{number}/H{number}',density) if density is not None else None
-        table.append([scan, height, width, line_period if line_period is not None and line_period > 0 else None,
+        density_cell=('formula',f'H{number}/I{number}',density) if density is not None else None
+        table.append([rec['image'], scan, unique_scan_number(rec['image']), width, line_period if line_period is not None and line_period > 0 else None,
                       duration if duration is not None and duration > 0 else None, count, flux, speed_cell,
-                      speed['angle'],speed['scale'] if speed['scale'] is not None and speed['scale']>0 else None,speed['qc'],density_cell, *acquisition_columns(rec).values()])
+                      speed['angle'],speed['scale'] if speed['scale'] is not None and speed['scale']>0 else None,speed['qc'],density_cell, *acquisition_columns(rec).values(), image_channel(rec['image'])])
     sheets = [('Results', table, 2),
               ('Review Details', [list(rows[0])] + [list(row.values()) for row in rows], 1),
               ('Measurement Notes', [
                   ['Item','Explanation'],
+                  ['Unique #','Identifier from LineScan-DATE-TIME-UNIQUE before any cycle/channel/frame suffix. Preserved as text, including leading zeros; N/A when the filename does not match. Different channels of the same acquisition share this identifier.'],
                   ['Acquisition date/time','Instrument clock from PrairieView XML: date YYYY-MM-DD, time HH:MM:SS with available subsecond precision. Sequence time plus frame relative offset where available; PVScan date/time is the fallback. Timezone is unspecified. N/A means metadata is unavailable or unreadable.'],
                   ['Speed formula','Speed (mm/s) = scale (um/pixel) / (1000 * scan line period (s/row) * abs(tan(angle)))'],
                   ['Lineal density','Derived density (RBCs/mm) = reviewed flux (RBCs/s) / apparent speed (mm/s). Uses the same image interval and inherits Speed QC. N/A when flux or speed is unavailable or speed is nonpositive.'],
@@ -450,7 +459,7 @@ def _write_workbook(path, sheets):
                         text = escape('N/A' if value is None else str(value))
                         cells.append(f'<c r="{address}" t="inlineStr"><is><t>{text}</t></is></c>')
                 xml_rows.append(f'<row r="{number}">'+''.join(cells)+'</row>')
-            first_width = 65 if name == 'Review Details' else 30 if name == 'Measurement Notes' else 25
+            first_width = 65 if name in ('Results','Review Details') else 30 if name == 'Measurement Notes' else 25
             other_width = 100 if name == 'Measurement Notes' else 23
             worksheet = (f'<worksheet xmlns="{ns}"><sheetViews><sheetView workbookViewId="0">'
                          f'<pane ySplit="{header_row}" topLeftCell="A{header_row+1}" activePane="bottomLeft" state="frozen"/>'

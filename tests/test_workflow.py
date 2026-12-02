@@ -34,7 +34,10 @@ class WorkflowTests(unittest.TestCase):
             self.assertEqual(rows[1]['Lines Removed'], 2)
             self.assertEqual(rows[1]['Final Flux (RBCs/s)'], 2)
             with (output/'RBC_Final_Results.csv').open() as handle:
-                exported = list(csv.DictReader(handle))
+                reader=csv.DictReader(handle)
+                self.assertEqual(reader.fieldnames[0],'Image')
+                exported = list(reader)
+                self.assertEqual([row['Image'] for row in exported],['1_scan.tif','2_scan.tif'])
                 self.assertEqual(exported[1]['Final RBC Count'], '3')
             with zipfile.ZipFile(output/'RBC_Final_Results.xlsx') as archive:
                 self.assertIsNone(archive.testzip())
@@ -47,12 +50,14 @@ class WorkflowTests(unittest.TestCase):
                 self.assertEqual(cells['G3'].find('s:v', ns).text, '2.0')
                 results = ET.fromstring(archive.read('xl/worksheets/sheet1.xml'))
                 cells = {c.get('r'): c for c in results.findall('.//s:c', ns)}
-                self.assertEqual(cells['F3'].find('s:v', ns).text, '0')
-                self.assertEqual(cells['B3'].find('s:v', ns).text, '2000')
-                self.assertEqual(cells['C3'].find('s:v', ns).text, '75')
-                self.assertEqual(cells['E4'].find('s:v', ns).text, '1.5')
-                self.assertEqual(cells['G4'].find('s:f', ns).text, 'F4/E4')
-                self.assertEqual(cells['G4'].find('s:v', ns).text, '2.0')
+                self.assertEqual(cells['G3'].find('s:v', ns).text, '0')
+                self.assertEqual(cells['C3'].find('s:is/s:t', ns).text, 'N/A')
+                self.assertEqual(cells['D3'].find('s:v', ns).text, '75')
+                self.assertEqual(cells['F4'].find('s:v', ns).text, '1.5')
+                self.assertEqual(cells['H4'].find('s:f', ns).text, 'G4/F4')
+                self.assertEqual(cells['H4'].find('s:v', ns).text, '2.0')
+                self.assertEqual(cells['A3'].find('s:is/s:t',ns).text,'1_scan.tif')
+                self.assertEqual(cells['A4'].find('s:is/s:t',ns).text,'2_scan.tif')
             records[0]['reviewed'] = False
             save_session(records, output)
             self.assertFalse((output/'RBC_Final_Results.xlsx').exists())
@@ -125,7 +130,7 @@ class WorkflowTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)/'raw'
             root.mkdir()
-            with self.assertRaisesRegex(ValueError, 'No Ch3'):
+            with self.assertRaisesRegex(ValueError, 'No OME TIFF'):
                 prepare(root, Path(temp)/'out')
 
     def test_missing_scale(self):

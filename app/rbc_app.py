@@ -15,7 +15,7 @@ from contextlib import ExitStack
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 from native_cursor import NativeCircleCursor
-from metadata_browser import metadata_for_record, editor_fields, read_visibility, write_visibility, DEFAULT_FIELDS
+from metadata_browser import metadata_for_record, editor_fields, read_visibility, write_visibility, DEFAULT_FIELDS, associated_xml, documentation_documents
 from rbc_workflow import prepare, build_macro, import_detections, save_session, speed_measurement, streak_slope, lineal_density, restore_acquisition_metadata
 
 
@@ -362,6 +362,12 @@ class MetadataWheelRegion:
                 total = max(1, count[0] if count else target.winfo_height())
                 if dy:
                     target.yview_moveto(target.yview()[0] + dy/total)
+                if dx and target.cget('wrap')=='none':
+                    self.text_x_motion=getattr(self,'text_x_motion',0.0)+dx/8
+                    columns=math.trunc(self.text_x_motion)
+                    self.text_x_motion-=columns
+                    if columns:
+                        target.xview_scroll(columns,'units')
             else:
                 scroll_canvas_pixels(target, dx, dy)
         return 'break'
@@ -535,7 +541,7 @@ class ThemeProgress(OceanSurface):
         x=left+(right-left)*fraction
         y=19
         if self.theme in ('Seattle','Seattle Rain'):
-            self.fish_market(width, fraction)
+            self.bouncing_salmon(width, fraction)
             return
         colors={'Arasaka':'#ff3458','Ocean':'#65d0c6','Tokyo':'#efb0c7'}
         color=colors.get(self.theme,'#8bd0b4')
@@ -567,7 +573,7 @@ class ThemeProgress(OceanSurface):
                              fill=color,outline='',tags='progress')
         self.create_oval(x-1.5,y-1.5,x+1.5,y+1.5,fill='#f5d78b',outline='',tags='progress')
 
-    def fish_market(self, width, fraction):
+    def bouncing_salmon(self, width, fraction):
         """The salmon bounces on a white rail; the lower fill tracks progress."""
         left, right = 40, max(40, width-40)
         rail_y = 68
@@ -584,9 +590,9 @@ class ThemeProgress(OceanSurface):
             self.create_line(left,rail_y+5,left+(right-left)*fraction,rail_y+5,
                              fill='#8bd0b4',width=3,tags='progress')
         direction = 1 if math.sin(math.tau*self.tick/48)>=0 else -1
-        self.salmon(fish_x,fish_y,direction=direction if self.active else 1,angle=0)
+        self.salmon(fish_x,fish_y,direction=direction if self.active else 1)
 
-    def salmon(self, x, y, direction=1, angle=0):
+    def salmon(self, x, y, direction=1):
         from PIL import Image, ImageOps, ImageTk
         if not hasattr(self, 'salmon_frames'):
             path = Path(__file__).resolve().parent/'assets'/'seattle_salmon.png'
@@ -597,14 +603,12 @@ class ThemeProgress(OceanSurface):
             self.salmon_sprite = sprite.resize(
                 (72, max(1, round(sprite.height*72/sprite.width))), Image.Resampling.NEAREST)
             self.salmon_frames = {}
-        # Cache discrete orientations instead of generating a bitmap every tick.
-        rotation = (round(angle/5)*5) % 360
-        key = (direction, rotation)
+        # Cache the two travel directions for the bouncing sprite.
+        key = direction
         if key not in self.salmon_frames:
             sprite = self.salmon_sprite
             if direction < 0:
                 sprite = ImageOps.mirror(sprite)
-            sprite = sprite.rotate(rotation, Image.Resampling.NEAREST, expand=True)
             self.salmon_frames[key] = ImageTk.PhotoImage(sprite, master=self)
         self.create_image(x,y,image=self.salmon_frames[key],anchor='center',tags='progress')
 
@@ -1584,7 +1588,7 @@ class App:
             messagebox.showinfo('Speed / calibration','Open a review image to inspect its calibration.',parent=self.editor)
             return
         text = (
-            'Current measurement values and their display switches are on the Metadata tab.\n\n'
+            'Current measurement values and their display switches are on the Display switches tab.\n\n'
             'Speed = scale / (1000 x line period x |tan(angle)|).\n'
             'Lineal density (RBCs/mm) = flux (RBCs/s) / speed (mm/s).\n'
             'Density updates with count edits and inherits Speed QC.\n'
@@ -1611,16 +1615,43 @@ class App:
         notebook = ttk.Notebook(window)
         notebook.pack(fill='both',expand=True)
         metadata = ttk.Frame(notebook, padding=10)
+        xml_tab = ttk.Frame(notebook, padding=10)
         notes = ttk.Frame(notebook, padding=10)
-        notebook.add(metadata, text='Metadata & display switches')
-        notebook.add(notes, text='Speed / calibration notes')
-        note_text = tk.Text(notes, wrap='word', padx=12, pady=12)
-        note_text.insert('1.0',text)
-        note_text.configure(state='disabled')
-        note_scroll = ttk.Scrollbar(notes, command=note_text.yview)
+        notebook.add(metadata, text='Display switches')
+        notebook.add(xml_tab, text='Metadata')
+        notebook.add(notes, text='Documentation')
+        self.metadata_notebook = notebook
+        self.xml_source_label = tk.StringVar()
+        ttk.Label(xml_tab,textvariable=self.xml_source_label,wraplength=900).pack(anchor='w',pady=(0,6))
+        ttk.Button(xml_tab,text='Copy XML',command=lambda:self.copy_metadata_text(self.metadata_xml_text)).pack(anchor='w',pady=(0,6))
+        xml_frame = ttk.Frame(xml_tab)
+        xml_frame.pack(fill='both',expand=True)
+        self.metadata_xml_text = tk.Text(xml_frame,wrap='none',font='TkFixedFont',padx=8,pady=8)
+        xml_vertical = ttk.Scrollbar(xml_frame,command=self.metadata_xml_text.yview)
+        xml_horizontal = ttk.Scrollbar(xml_frame,orient='horizontal',command=self.metadata_xml_text.xview)
+        self.metadata_xml_text.configure(yscrollcommand=xml_vertical.set,xscrollcommand=xml_horizontal.set,state='disabled')
+        self.metadata_xml_text.grid(row=0,column=0,sticky='nsew')
+        xml_vertical.grid(row=0,column=1,sticky='ns')
+        xml_horizontal.grid(row=1,column=0,sticky='ew')
+        xml_frame.rowconfigure(0,weight=1)
+        xml_frame.columnconfigure(0,weight=1)
+        self.xml_display_key = None
+        self.documentation_documents = documentation_documents(Path(__file__).resolve().parent.parent,text)
+        docs_toolbar = ttk.Frame(notes)
+        docs_toolbar.pack(fill='x',pady=(0,8))
+        ttk.Label(docs_toolbar,text='Document:').pack(side='left')
+        self.documentation_choice = tk.StringVar(value='Simple SOP' if 'Simple SOP' in self.documentation_documents else 'Measurements and calibration')
+        documents = ttk.Combobox(docs_toolbar,textvariable=self.documentation_choice,
+                                 values=list(self.documentation_documents),state='readonly',width=38)
+        documents.pack(side='left',padx=8)
+        documents.bind('<<ComboboxSelected>>',lambda event:self.refresh_documentation())
+        ttk.Button(docs_toolbar,text='Copy document',command=lambda:self.copy_metadata_text(self.documentation_text)).pack(side='left')
+        self.documentation_text = note_text = tk.Text(notes,wrap='word',padx=12,pady=12)
+        note_scroll = ttk.Scrollbar(notes,command=note_text.yview)
         note_text.configure(yscrollcommand=note_scroll.set)
-        note_scroll.pack(side='right', fill='y')
+        note_scroll.pack(side='right',fill='y')
         note_text.pack(fill='both',expand=True)
+        self.refresh_documentation()
         ttk.Label(metadata, text='Switch fields on to show them in the editor. Choices apply to every scan in this run.').pack(anchor='w')
         ttk.Label(metadata, text='Raw XML / ENV / TIFF fields are acquisition settings, not additional validated measurements. Click a value to read or copy it in full.').pack(anchor='w',pady=(0,8))
         toolbar = ttk.Frame(metadata)
@@ -1646,8 +1677,33 @@ class App:
         self.metadata_body.bind('<Configure>',lambda e:self.metadata_canvas.configure(scrollregion=self.metadata_canvas.bbox('all')))
         self.metadata_canvas.bind('<Configure>',lambda e:self.metadata_canvas.itemconfigure(body_id,width=e.width))
         self.metadata_wheel = MetadataWheelRegion(window,
-            lambda: note_text if notebook.select()==str(notes) else self.metadata_canvas)
+            lambda: note_text if notebook.select()==str(notes) else self.metadata_xml_text if notebook.select()==str(xml_tab) else self.metadata_canvas)
         self.refresh_metadata_browser()
+
+    def copy_metadata_text(self, widget):
+        self.metadata_window.clipboard_clear()
+        self.metadata_window.clipboard_append(widget.get('1.0','end-1c'))
+
+    def refresh_documentation(self):
+        self.documentation_text.configure(state='normal')
+        self.documentation_text.delete('1.0','end')
+        self.documentation_text.insert('1.0',self.documentation_documents.get(self.documentation_choice.get(),'Document unavailable.'))
+        self.documentation_text.configure(state='disabled')
+        self.documentation_text.yview_moveto(0)
+
+    def refresh_metadata_xml(self):
+        key=(str(self.output),self.records[self.index]['image'])
+        if key==self.xml_display_key:
+            return
+        source,xml=associated_xml(self.records[self.index],self.output,getattr(self,'raw_metadata',{}))
+        self.xml_source_label.set(source)
+        self.metadata_xml_text.configure(state='normal')
+        self.metadata_xml_text.delete('1.0','end')
+        self.metadata_xml_text.insert('1.0',xml)
+        self.metadata_xml_text.configure(state='disabled')
+        self.metadata_xml_text.yview_moveto(0)
+        self.metadata_xml_text.xview_moveto(0)
+        self.xml_display_key=key
 
     @staticmethod
     def metadata_preview(value):
@@ -1703,6 +1759,7 @@ class App:
         if reset: self.metadata_page=0
         window=self.metadata_window
         window.title('Scan metadata — '+self.records[self.index]['image'])
+        self.refresh_metadata_xml()
         query=self.metadata_search.get().strip().lower()
         fields=self.current_metadata_fields
         keys=[key for key,value in fields.items() if not query or query in key.lower() or query in str(value).lower()]

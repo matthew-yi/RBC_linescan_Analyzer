@@ -71,3 +71,31 @@ class MetadataBrowserTests(unittest.TestCase):
             self.assertEqual(raw['XML/Status'],'Not available')
             self.assertEqual(raw['ENV/Status'],'Not available')
             self.assertEqual(raw['TIFF/Status'],'Not available')
+
+    def test_xml_tab_uses_associated_file_and_preserves_original_text(self):
+        from metadata_browser import associated_xml
+        with tempfile.TemporaryDirectory() as tmp:
+            out=Path(tmp);(out/'collected_xml').mkdir()
+            rec=self.record();base=rec['image'].split('_Cycle')[0]
+            xml='<?xml version="1.0"?>\n<PVScan date="test">\n  <Note>exact text</Note>\n</PVScan>\n'
+            path=out/'collected_xml'/(base+'.xml');path.write_text(xml)
+            source,value=associated_xml(rec,out,{'XML/Raw document':'old snapshot'})
+            self.assertEqual(source,str(path));self.assertEqual(value,xml)
+            path.unlink()
+            self.assertEqual(associated_xml(rec,out,{'XML/Raw document':xml})[1],xml)
+            self.assertIn('No associated XML',associated_xml(rec,out,{})[1])
+
+    def test_documentation_includes_sop_guide_notes_and_validation(self):
+        from metadata_browser import documentation_documents
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);(root/'app/docs').mkdir(parents=True);(root/'app/assets').mkdir()
+            (root/'README.md').write_text('guide')
+            (root/'SOP_RBC_Linescan_Analyzer.md').write_text('steps')
+            (root/'app/docs/validation_notes.md').write_text('validation')
+            (root/'app/assets/README.md').write_text('credits')
+            docs=documentation_documents(root,'formulas')
+            self.assertEqual(docs['Simple SOP'],'steps')
+            self.assertEqual(docs['User guide'],'guide')
+            self.assertEqual(docs['Measurements and calibration'],'formulas')
+            self.assertEqual(docs['Validation report'],'validation')
+            self.assertEqual(docs['Theme assets and credits'],'credits')

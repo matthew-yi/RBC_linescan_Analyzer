@@ -7,6 +7,7 @@ from collections import Counter
 from pathlib import Path
 import xml.etree.ElementTree as ET
 from rbc_workflow import speed_measurement, lineal_density
+from collect_linescans_updated import image_channel
 
 DEFAULT_FIELDS = ['Date', 'Time', 'RBC count', 'Frame period', 'Flux', 'Lineal density', 'Velocity']
 
@@ -121,7 +122,7 @@ def editor_fields(rec, raw):
             'Line period':show(speed['line_period'],'s/row'),
             'Automatic RBC count':str(len(rec['automatic_peaks'])),
             'Timing source':rec.get('duration_source','N/A'),
-            'Image filename':rec['image'], **raw}
+            'Image filename':rec['image'], 'Channel':str(image_channel(rec['image'])) if image_channel(rec['image']) is not None else 'N/A', **raw}
 
 
 def read_visibility(output):
@@ -137,3 +138,35 @@ def write_visibility(output, fields):
     tmp=path.with_suffix('.tmp')
     tmp.write_text(json.dumps(fields,indent=2))
     tmp.replace(path)
+
+
+def associated_xml(rec, output, raw):
+    """Read this scan's XML verbatim, with a portable snapshot fallback."""
+    base=rec['image'].split('_Cycle')[0]
+    source=Path(rec.get('source',''))
+    candidates=[Path(output)/'collected_xml'/(base+'.xml'),
+                source.parent/(source.name.split('_Cycle')[0]+'.xml')]
+    for path in candidates:
+        try:
+            return str(path),path.read_text(encoding='utf-8-sig')
+        except (OSError,UnicodeError):
+            pass
+    if raw.get('XML/Raw document'):
+        return 'Saved XML snapshot — '+str(raw.get('XML/Source file',base+'.xml')),raw['XML/Raw document']
+    return 'XML unavailable','No associated XML file or saved XML text is available for this scan.'
+
+
+def documentation_documents(root, calibration_notes):
+    root=Path(root)
+    documents={'Measurements and calibration':calibration_notes}
+    sources=[('Simple SOP',root/'SOP_RBC_Linescan_Analyzer.md'),
+             ('User guide',root/'README.md'),
+             ('Validation report',root/'app/docs/validation_notes.md'),
+             ('Theme assets and credits',root/'app/assets/README.md')]
+    if not (root/'app/docs/validation_notes.md').is_file():
+        sources[2]=('Validation report',root/'validation/validation_ag8/VALIDATION.md')
+    sources.extend((p.stem.replace('_',' ').capitalize(),p) for p in sorted((root/'app/assets').glob('*_notes.md')))
+    for title,path in sources:
+        try: documents[title]=path.read_text(encoding='utf-8-sig')
+        except (OSError,UnicodeError): pass
+    return documents

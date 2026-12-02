@@ -35,7 +35,7 @@ On macOS you can also double-click **Launch RBC Analyzer.command** after install
 
 ## Workflow
 
-1. Choose the original experiment folder containing your numbered linescan subfolders. For the Ag8 sample, select `Ag8 Baseline/L4 Line scans Baseline`. The app calls `collect_linescans_updated.py` to create numbered image, XML, and Ch3Source copies, then automatically reads the collected images and XML. An existing `collected_ome_tif` folder is also accepted.
+1. Choose the original experiment folder containing your numbered linescan subfolders. For the Ag8 sample, select `Ag8 Baseline/L4 Line scans Baseline`. The app calls `collect_linescans_updated.py` to create numbered image, XML, and channel-specific overview TIFF copies, then automatically reads the collected images and XML. An existing `collected_ome_tif` folder is also accepted.
 2. Enter a fallback scan duration in seconds. It is used only when a positive frame duration cannot be extracted from XML.
    Set **Simultaneous images** to the number of Fiji workers (1–8, default 2 on computers with multiple CPUs). Two workers analyze two scans at a time; use 1 for sequential processing or a higher value when CPU and memory permit. Each scan is assigned to exactly one worker, and the editor retains the original scan order.
 3. Click **Run entire folder** in the analyzer window. Collection, frame timing extraction, Fiji batch analysis, and numeric result sorting run automatically. The progress bar animates during collection, then shows completed images and percentage during Fiji analysis. A separate linescan editor opens after the entire batch completes.
@@ -55,7 +55,7 @@ Each run creates a folder beside the selected folder, named after the experiment
 
 Each output folder contains:
 
-- `collected_ome_tif`, `collected_xml`, `collected_ch3source`: organized input copies. Duplicate image names receive a path hash to prevent overwriting.
+- `collected_ome_tif`, `collected_xml`, `collected_source_tif`: organized input copies. Duplicate image names receive a path hash to prevent overwriting.
 - `linescan_periods_batch.tsv`: frame-level timing metadata.
 - `RBC_Annotated`: annotated TIFF images, updated after manual corrections.
 - `original_annotations`: preserved first automatic annotations for exact restoration in new runs.
@@ -72,7 +72,7 @@ The included macOS launcher uses `.venv/bin/python` when a project virtual envir
 
 Detection uses the supplied `RBC_Linescan_Analyzer2.0.ijm` unchanged, including angle search, adaptive detection, and QC fallback. The wrapper bypasses its menus and exports individual line positions. Metadata is matched to the image's cycle and frame rather than taking the last frame in the XML. Missing scale/timing values produce `N/A` for measurements that require them. Metadata warnings appear in the app log. Frame-level timing extraction retains the existing extractor's behavior.
 
-The analyzer expects a **single 2D grayscale linescan per TIFF**, with spatial position across columns and time down rows. A multi-plane TIFF stops the run with an explanation in `fiji.log`; split it before analysis. Collection targets `LineScan-*_Cycle*_Ch3_*.ome.tif` files recursively. A flat folder of TIFFs is also accepted when no matching raw linescans are found.
+The analyzer expects a **single 2D grayscale linescan per TIFF**, with spatial position across columns and time down rows. A multi-plane TIFF stops the run with an explanation in `fiji.log`; split it before analysis. Collection targets `LineScan-*_Cycle*_Ch<number>_*.ome.tif` files recursively. A flat folder of TIFFs is also accepted when no matching raw linescans are found.
 
 The editor works from the same 8-bit grayscale display conversion used by Fiji's detector and exports RGB annotations. Raw image bit depth is preserved in the collected copies. Added lines share the detected slope; editing slope or drawing arbitrary segments is not supported. Review is saved on navigation, Save, and close; save periodically during long edits. Automatic detections remain available for reset.
 
@@ -200,13 +200,10 @@ The editor displays the metadata acquisition date and time above LINESCAN TOOLS.
 
 Arasaka now renders a dot-based infinity room in both windows. Perspective walls, floor, and ceiling recede toward a central vanishing point; each red/violet dot pulses with its own phase and rate. The scene resizes with the window and uses the existing theme animation lifecycle.
 
-Seattle and Seattle Rain loading animations now show two pixel-style fish-market workers tossing a salmon back and forth with an arcing flight and catch pauses. The separate line underneath retains actual batch progress; tossing stops when processing stops.
 
-Seattle loading workers now stand at opposite ends of the full progress bar. Photo-referenced detailed pixel sprites replace the simple drawn figures, with ready and raised-hand catch poses. Source and generation prompt are recorded in app/assets/seattle_market_workers_notes.md.
 
-Seattle loading now uses a detailed silver salmon sprite with spotted scales, fins, gill plate, and eye highlights. It tumbles once during each throw, reverses spin on the return, and lands level for the catch.
 
-Seattle and Seattle Rain loading now show only the detailed salmon bouncing back and forth on a white bar. Workers and throwing/spinning motion are removed from the active animation. A green fill below the white rail continues to indicate actual batch progress.
+Seattle and Seattle Rain loading show the salmon bouncing back and forth on a white bar. A green fill below the white rail continues to indicate actual batch progress.
 
 ## Metadata browser and editor display
 
@@ -231,3 +228,17 @@ On macOS, circle selection now uses a custom NSCursor with a Retina ring and cen
 Circle selection now highlights every visible line intersecting its ring and right-click removes all highlighted lines in one undoable action. Point selection still removes only the nearest line. Left-click adds one line in either mode.
 
 The editor Measurement table now consumes trackpad, Magic Mouse, and mouse-wheel gestures within its own panel instead of panning the scan. High-resolution vertical deltas accumulate into table rows, and sideways gestures pan the table horizontally when needed. Metadata lists, notes, and full-value windows retain their existing high-resolution scrolling support.
+
+## Separate display, XML, and documentation tabs
+
+The Metadata window now contains three tabs: **Display switches** (searchable per-field editor toggles), **Metadata** (the associated acquisition XML file as selectable read-only text), and **Documentation** (a picker for the SOP, user guide, measurement/calibration notes, validation report, and available asset notes). The XML view follows scan navigation and uses a saved XML snapshot if the source file is unavailable. Copy XML and Copy document copy complete text. Trackpad and Magic Mouse scrolling works across all three tabs; XML also has a horizontal scrollbar.
+
+## Any-channel collection
+
+Collection and analysis accept any numbered acquisition channel (Ch1, Ch2, Ch3, and so on), including .ome.tif and .ome.tiff files. If a scan contains multiple channels, each channel image is analyzed and reviewed separately; channel suffixes remain in filenames to prevent overwriting or pooling results. The Channel field is available in the Metadata display switches, working/final CSVs, and both Excel result tables. No biological channel is inferred from its number.
+
+Matching overview images named Ch<number>Source.tif or .tiff go into **collected_source_tif** and are excluded from analysis. XML and ENV matching continues by scan/cycle/frame. Existing saved reviews remain supported. Starting a new run is required to collect channel images omitted by an older run.
+
+Exported result tables begin with **Image**, containing the full image filename including its extension and channel suffix. The Excel Results sheet now includes this filename in column A, matching Review Details and the CSVs. Flux, velocity, and density formulas reference the shifted columns. Reopen and save a completed review to regenerate existing exports.
+
+Excel Results now replaces **# of lines** with **Unique #** in column C. This is the acquisition identifier after the date and time in `LineScan-DATE-TIME-UNIQUE`, before any cycle/channel/frame suffix. For example, `LineScan-04102026-1255-8529_Cycle00001_Ch3_000001.ome.tif` has Unique # `8529`. CSVs and Excel Review Details also include Unique #. Leading zeros are preserved as text; unmatched filenames show N/A. Full filenames remain in column A.

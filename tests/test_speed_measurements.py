@@ -84,9 +84,9 @@ class SpeedMeasurementTests(unittest.TestCase):
                 ns={'s':'http://schemas.openxmlformats.org/spreadsheetml/2006/main'}
                 sheet=ET.fromstring(archive.read('xl/worksheets/sheet1.xml'))
                 cells={c.get('r'):c for c in sheet.findall('.//s:c',ns)}
-                self.assertAlmostEqual(float(cells['H3'].find('s:v',ns).text),.5)
-                self.assertEqual(cells['H3'].find('s:f',ns).text,'J3/(1000*D3*ABS(TAN(RADIANS(I3))))')
-                self.assertEqual(cells['H4'].find('s:is/s:t',ns).text,'N/A')
+                self.assertAlmostEqual(float(cells['I3'].find('s:v',ns).text),.5)
+                self.assertEqual(cells['I3'].find('s:f',ns).text,'K3/(1000*E3*ABS(TAN(RADIANS(J3))))')
+                self.assertEqual(cells['I4'].find('s:is/s:t',ns).text,'N/A')
                 self.assertIn('Measurement Notes',archive.read('xl/workbook.xml').decode())
                 self.assertIn('scanner-motion correction not applied',archive.read('xl/worksheets/sheet3.xml').decode())
             # Saving an older session recalculates the new columns without reanalysis.

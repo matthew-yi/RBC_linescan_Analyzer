@@ -4,9 +4,9 @@ collect_linescans.py
 
 Recursively finds LineScan files and copies them into three organized folders,
 prefixing each file with its numbered parent folder name:
-  - collected_ome_tif/    -> 1_LineScan-*_Cycle*_Ch3_*.ome.tif
+  - collected_ome_tif/    -> 1_LineScan-*_Cycle*_Ch<channel>_*.ome.tif
   - collected_xml/        -> 1_LineScan-*.xml
-  - collected_ch3source/  -> 1_LineScan-*Ch3Source.tif
+  - collected_source_tif/ -> 1_LineScan-*Ch<channel>Source.tif
 
 Usage:
     python3 collect_linescans.py /path/to/your/root/data/folder
@@ -16,9 +16,23 @@ Example:
 """
 
 import sys
+import re
 import hashlib
 import shutil
 from pathlib import Path
+
+
+def is_linescan_image(name):
+    return re.search(r'(?:^|_)LineScan-.*_Cycle\d+_Ch\d+_\d+\.ome\.tiff?$',name,re.I) is not None
+
+
+def is_source_image(name):
+    return re.search(r'Ch\d+Source\.tiff?$',name,re.I) is not None
+
+
+def image_channel(name):
+    match=re.search(r'_Ch(\d+)_',name,re.I)
+    return int(match[1]) if match else None
 
 
 def collect_linescans(root_dir: Path, output_dir: Path | None = None, log=print):
@@ -37,7 +51,7 @@ def collect_linescans(root_dir: Path, output_dir: Path | None = None, log=print)
     parent_dir.mkdir(parents=True, exist_ok=True)
     ome_out = parent_dir / "collected_ome_tif"
     xml_out = parent_dir / "collected_xml"
-    src_out = parent_dir / "collected_ch3source"
+    src_out = parent_dir / "collected_source_tif"
 
     ome_out.mkdir(exist_ok=True)
     xml_out.mkdir(exist_ok=True)
@@ -46,7 +60,7 @@ def collect_linescans(root_dir: Path, output_dir: Path | None = None, log=print)
     log(f"Scanning:            {root_dir}")
     log(f"Output (ome.tif):    {ome_out}")
     log(f"Output (xml):        {xml_out}")
-    log(f"Output (Ch3Source):  {src_out}")
+    log(f"Output (source TIFF):  {src_out}")
     log("-" * 60)
 
     ome_count = 0
@@ -78,39 +92,39 @@ def collect_linescans(root_dir: Path, output_dir: Path | None = None, log=print)
             shutil.copyfileobj(src_f, dst_f)
         sources[dst] = src
 
-    def inputs(pattern):
-        return sorted(file for file in root_dir.rglob(pattern)
-                      if not file.is_relative_to(ome_out)
-                      and not file.is_relative_to(xml_out)
-                      and not file.is_relative_to(src_out)
-                      and not (output_dir is not None and file.is_relative_to(parent_dir)))
+    files = sorted(file for file in root_dir.rglob('*') if file.is_file()
+                   and not file.is_relative_to(ome_out)
+                   and not file.is_relative_to(xml_out)
+                   and not file.is_relative_to(src_out)
+                   and not file.is_relative_to(parent_dir/'collected_ch3source')
+                   and not (output_dir is not None and file.is_relative_to(parent_dir)))
 
     # Collect .ome.tif files
-    for file in inputs("LineScan-*_Cycle*_Ch3_*.ome.tif"):
+    for file in (p for p in files if is_linescan_image(p.name) and p.name.lower().startswith('linescan-')):
         dest = numbered_dest(ome_out, file)
         copy_bytes_only(file, dest)
         log(f"[ome.tif]    {dest.name}")
         ome_count += 1
 
     # Collect .xml files
-    for file in inputs("LineScan-*.xml"):
+    for file in (p for p in files if p.name.lower().startswith('linescan-') and p.suffix.lower()=='.xml'):
         dest = numbered_dest(xml_out, file)
         copy_bytes_only(file, dest)
         log(f"[xml]        {dest.name}")
         xml_count += 1
 
-    # Collect Ch3Source.tif files
-    for file in inputs("LineScan-*Ch3Source.tif"):
+    # Collect overview TIFFs from every channel
+    for file in (p for p in files if p.name.lower().startswith('linescan-') and is_source_image(p.name)):
         dest = numbered_dest(src_out, file)
         copy_bytes_only(file, dest)
-        log(f"[Ch3Source]  {dest.name}")
+        log(f"[Source TIFF]  {dest.name}")
         src_count += 1
 
     log("-" * 60)
     log("Done!")
     log(f"  .ome.tif files copied:   {ome_count}  ->  {ome_out}")
     log(f"  .xml files copied:       {xml_count}  ->  {xml_out}")
-    log(f"  Ch3Source files copied:  {src_count}  ->  {src_out}")
+    log(f"  Source TIFF files copied:  {src_count}  ->  {src_out}")
     return sources
 
 
