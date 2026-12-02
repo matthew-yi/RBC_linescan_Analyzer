@@ -13388,7 +13388,7 @@
       2970.0,
       2999.0
     ],
-    "reviewed": false,
+    "reviewed": true,
     "duration_source": "frame metadata",
     "qc": "OK",
     "acquisition_date": "2026-10-05",

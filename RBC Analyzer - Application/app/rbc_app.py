@@ -1773,8 +1773,8 @@ class App:
         if not hasattr(self,'selection_items'):
             self.selection_items = {
                 'highlight':self.canvas.create_line(0,0,0,0,fill='#ffd166',width=2,tags='selection_cursor',state='hidden'),
-                'outer':self.canvas.create_oval(0,0,0,0,outline='#101010',width=4,tags='selection_cursor',state='hidden'),
-                'inner':self.canvas.create_oval(0,0,0,0,outline='#ffffff',width=2,tags='selection_cursor',state='hidden'),
+                'outer':self.canvas.create_oval(0,0,0,0,outline='#101010',width=2,tags='selection_cursor',state='hidden'),
+                'inner':self.canvas.create_oval(0,0,0,0,outline='#ffffff',width=1,tags='selection_cursor',state='hidden'),
                 'point':self.canvas.create_oval(0,0,0,0,fill='#ffffff',outline='#101010',tags='selection_cursor',state='hidden')}
             self.selection_highlights = [self.selection_items['highlight']]
         items=self.selection_items

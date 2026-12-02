@@ -14,10 +14,10 @@ def circle_cursor_image(diameter):
     center = size
     radius = diameter
     box = (center-radius, center-radius, center+radius, center+radius)
-    draw.ellipse(box, outline='#101010', width=8)
-    inner = tuple(v+2 if i<2 else v-2 for i,v in enumerate(box))
-    draw.ellipse(inner, outline='#ffffff', width=4)
-    for color, width in (('#101010',6),('#ffffff',2)):
+    draw.ellipse(box, outline='#101010', width=4)
+    inner = tuple(v+1 if i<2 else v-1 for i,v in enumerate(box))
+    draw.ellipse(inner, outline='#ffffff', width=2)
+    for color, width in (('#101010',4),('#ffffff',2)):
         draw.line((center-6,center,center+6,center),fill=color,width=width)
         draw.line((center,center-6,center,center+6),fill=color,width=width)
     return image, size
