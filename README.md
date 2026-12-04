@@ -160,19 +160,10 @@ Scanner-motion correction is not applied. Stalls, curved streaks and changing fl
 heuristics. Count edits change flux and density, not the fitted angle; a fallback frame duration does not calibrate speed.  
 SHIH LAB / RBC LINESCAN ANALYZER 05  
 
-SUPPLEMENT C / VALIDATION & REFERENCES  
-## Validation and troubleshooting
+SUPPLEMENT C / TROUBLESHOOTING & REFERENCES  
+## Troubleshooting
 Implementation notes for responsible use.  
-C1 Documented baseline validation  
-The included validation report (November 11, 2026) describes an Ag8 baseline comparison of 84 unique scans. It  
-reports the following results; these checks were not rerun for this SOP.  
-Check Reported agreement  
-RBC count 84/84 scans; 10,436 RBCs in both outputs.  
-Frame period and corrected flux 84/84 scans for each; frame periods 1.1100-1.5912 s; no manual fallback.  
-Automatic annotation pixels 84/84 scans matched saved TIFFs.  
-The comparison establishes agreement with the supplied baseline, not independent manual-label accuracy or  
-validation of the current apparent-speed and density estimates.  
-C2 Troubleshooting  
+C1 Troubleshooting  
 Problem Action  
 App does not launch Run First Time Setup and inspect any error message.  
 No images found Confirm the experiment folder contains the original linescan TIFFs.  
@@ -181,9 +172,9 @@ Computer slows down Reduce simultaneous images to 1 on the next run.
 Missing final Excel file Review all images and click Finish / export.  
 Missing metadata Keep matching XML and ENV files; inspect Metadata.  
 Analysis fails Retain error message and the run folder Fiji log(s).  
-C3 Source and reference notes  
+C2 Source and reference notes  
 Implementation sources: app/rbc_workflow.py; app/metadata_browser.py; app/RBC_Linescan_Analyzer2.0.ijm;  
-app/extract_linescan_periods_batch_v2.py; app/rbc_app.py; app/docs/validation_notes.md; README.md. Inspected from the  
+app/extract_linescan_periods_batch_v2.py; app/rbc_app.py; README.md. Inspected from the  
 supplied application ZIP.  
 Literature listed in the application Measurement Notes (not independently reviewed here): Kleinfeld et al. (1998),  
 doi:10.1073/pnas.95.26.15741; Drew et al. (2010), doi:10.1007/s10827-009-0159-1; Chaigneau et al. (2019),  

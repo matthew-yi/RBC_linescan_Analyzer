@@ -85,17 +85,16 @@ class MetadataBrowserTests(unittest.TestCase):
             self.assertEqual(associated_xml(rec,out,{'XML/Raw document':xml})[1],xml)
             self.assertIn('No associated XML',associated_xml(rec,out,{})[1])
 
-    def test_documentation_includes_sop_guide_notes_and_validation(self):
+    def test_documentation_includes_sop_and_notes(self):
         from metadata_browser import documentation_documents
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp);(root/'app/docs').mkdir(parents=True);(root/'app/assets').mkdir()
             (root/'README.md').write_text('guide')
             (root/'SOP_RBC_Linescan_Analyzer.md').write_text('steps')
-            (root/'app/docs/validation_notes.md').write_text('validation')
             (root/'app/assets/README.md').write_text('credits')
             docs=documentation_documents(root,'formulas')
             self.assertEqual(docs['SOP'],'steps')
             self.assertNotIn('User guide',docs)
             self.assertEqual(docs['Measurements and calibration'],'formulas')
-            self.assertEqual(docs['Validation report'],'validation')
+            self.assertNotIn('Validation report',docs)
             self.assertEqual(docs['Theme assets and credits'],'credits')

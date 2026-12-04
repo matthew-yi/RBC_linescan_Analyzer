@@ -160,10 +160,7 @@ def documentation_documents(root, calibration_notes):
     root=Path(root)
     documents={'Measurements and calibration':calibration_notes}
     sources=[('SOP',root/'SOP_RBC_Linescan_Analyzer.md'),
-             ('Validation report',root/'app/docs/validation_notes.md'),
              ('Theme assets and credits',root/'app/assets/README.md')]
-    if not (root/'app/docs/validation_notes.md').is_file():
-        sources[1]=('Validation report',root/'validation/validation_ag8/VALIDATION.md')
     sources.extend((p.stem.replace('_',' ').capitalize(),p) for p in sorted((root/'app/assets').glob('*_notes.md')))
     for title,path in sources:
         try: documents[title]=path.read_text(encoding='utf-8-sig')
