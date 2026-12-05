@@ -191,8 +191,10 @@ def ij_string(value):
     return json.dumps(str(value), ensure_ascii=False)
 
 
-def build_macro(records, output: Path, fallback: float, indices=None, completion_name='complete.txt'):
+def build_macro(records, output: Path, fallback: float, indices=None, completion_name='complete.txt', *, adaptive_peaks=False):
     original = Path(__file__).with_name('RBC_Linescan_Analyzer2.0.ijm').read_text()
+    if adaptive_peaks:
+        original = original.replace('var ADAPT_CROWDED_SCANS = false;', 'var ADAPT_CROWDED_SCANS = true;', 1)
     start = original.index('macro "RBC Linescan Analyzer2.0"')
     end = original.index('// ── SINGLE MODE', start)
     commands = ['setBatchMode(true);']

@@ -43,12 +43,15 @@ class ProgressTests(unittest.TestCase):
                     return 0
 
             with patch('rbc_app.prepare', return_value=records), patch('rbc_app.subprocess.Popen', side_effect=Process):
-                app.worker(output, output, Path('Fiji'), 1, 2)
+                app.worker(output, output, Path('Fiji'), 1, 2, adaptive_peaks=True)
             events = list(app.events.queue)
             self.assertEqual(events[-1][0], 'done')
             self.assertEqual([r['peaks'] for r in records], [[0], [1], [2], [3]])
+            self.assertEqual({r['detector_profile'] for r in records}, {'v16-crowded-experimental'})
             indices = [re.findall(r'/detections/(\d+)\.txt', proc.text) for proc in started]
             self.assertEqual(indices, [['0', '2'], ['1', '3']])
+            for proc in started:
+                self.assertIn('var ADAPT_CROWDED_SCANS = true;', proc.text)
             self.assertTrue((output/'complete.txt').exists())
             self.assertTrue(all(0 <= done <= total == 4 for kind, value in events if kind == 'progress' for done,total in [value]))
             self.assertEqual(app.processes, [])

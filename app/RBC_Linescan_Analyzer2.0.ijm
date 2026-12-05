@@ -1,5 +1,5 @@
 // ============================================================
-//  RBC Linescan Analyzer  v15
+//  RBC Linescan Analyzer  v16
 //  Fiji/ImageJ Macro
 //
 //  ALGORITHM:
@@ -15,7 +15,8 @@
 //     - Sweep sigma [0.5..12], find first stable plateau (<20% change).
 //     - Dense/clean images: use sigma=0.5 directly.
 //     - Blurry/sparse images: scale sigma and min_dist to period.
-//  5. Draw tilted red lines on the image at each detected RBC.
+//  5. Recover partial streaks from visible columns at the image edges,
+//     then draw the detected streaks.
 //  6. Compute and report:
 //       RBC flux       = count / duration  (RBCs/s)
 //       RBC velocity   = (µm/pixel / s/line) / tan(angle)  (µm/s)
@@ -43,6 +44,14 @@ var REL_THRESHOLD = 0.18;
 // Higher value rejects weak noise peaks while still catching real RBC bands.
 var SPARSE_REL_THRESHOLD = 0.30;
 
+// Experimental settings selected per run in the desktop app.
+var ADAPT_CROWDED_SCANS = false;
+var CROWDED_PROBE_SIGMA = 3.0;
+var CROWDED_PEAKS_PER_3000_ROWS = 125;
+var CROWDED_REL_THRESHOLD = 0.24;
+var CROWDED_SIGMA_DIVISOR = 10.0;
+var CROWDED_MIN_DISTANCE = 2;
+
 // Smoothing sigma used for angle-scoring (not peak detection).
 // Detection sigma is chosen automatically.
 var SMOOTH_SIGMA = 2.0;
@@ -53,9 +62,10 @@ var LOCAL_WINDOW = 30;
 // Minimum row separation between two RBC detections.
 var MIN_DISTANCE = 3;
 
-// Edge zone (rows). Lines this close to top/bottom edges only
-// need ONE bright inward neighbour to count.
-var EDGE_ZONE = 30;
+// Partial edge streaks need a visible span and a dark band with two flanks.
+var EDGE_MIN_COVERAGE = 0.35;
+var EDGE_MIN_CONTRAST = 0.05;
+var EDGE_MIN_SUPPORT = 0.55;
 
 // Maximum line angle to search (degrees from horizontal).
 var MAX_ANGLE_DEG = 80;
@@ -244,7 +254,19 @@ function detectRBCLines(imgID, annotate) {
     }
 
     // ── Pass 1: primary detection (Rule 0 / Rule 2a / plateau) ──
-    centers = autoSigmaDetect(bestProj, H);
+    sigmaDivisor = 8.0;
+    minFinalDistance = 3;
+    originalThreshold = REL_THRESHOLD;
+    crowdedSettings = false;
+    if (ADAPT_CROWDED_SCANS)
+        crowdedSettings = usesCrowdedPeakSettings(bestProj, H);
+    if (crowdedSettings) {
+        REL_THRESHOLD = CROWDED_REL_THRESHOLD;
+        sigmaDivisor = CROWDED_SIGMA_DIVISOR;
+        minFinalDistance = CROWDED_MIN_DISTANCE;
+        print("Using experimental crowded-scan peak settings");
+    }
+    centers = autoSigmaDetect(bestProj, H, sigmaDivisor, minFinalDistance);
     if (centers[0] == -1) count = 0; else count = centers.length;
     bestAngleDeg = atan(bestSlope) * 180.0 / PI;
     print("Pass1: " + count + " RBCs at " + d2s(bestAngleDeg, 1) + "°");
@@ -276,7 +298,7 @@ function detectRBCLines(imgID, annotate) {
     // The flag is kept in the output so the row is still visible for review.
     if (lastPlasmaFlag) {
         print("Pass1 flagged — running V9 fallback");
-        centersV9 = autoSigmaDetectV9(bestProj, H);
+        centersV9 = autoSigmaDetectV9(bestProj, H, sigmaDivisor, minFinalDistance);
         if (centersV9[0] == -1) countV9 = 0; else countV9 = centersV9.length;
         print("Pass2 (V9 fallback): " + countV9 + " RBCs");
         centers = centersV9;
@@ -284,7 +306,22 @@ function detectRBCLines(imgID, annotate) {
         lastQCString = "FLAG (fallback used)";
     }
 
-    if (annotate && count > 0 && centers[0] != -1) {
+    REL_THRESHOLD = originalThreshold;
+    if (abs(bestAngleDeg) >= MAX_ANGLE_DEG + ANGLE_STEP_COARSE - ANGLE_STEP_FINE / 2) {
+        if (lastPlasmaFlag)
+            lastQCString = "FLAG (fallback used; angle at search limit)";
+        else
+            lastQCString = "FLAG (angle at search limit)";
+    }
+
+    if (count >= 3 && abs(bestAngleDeg) < MAX_ANGLE_DEG + ANGLE_STEP_COARSE - ANGLE_STEP_FINE / 2) {
+        centers = recoverEdgeStreaks(pixels, H, W, bestSlope, centers);
+        if (centers.length > count)
+            print("Partial streaks recovered at image edges: " + (centers.length - count));
+        count = centers.length;
+    }
+
+    if (annotate && count > 0) {
         selectImage(imgID);
         run("RGB Color");
         setForegroundColor(255, 0, 0);
@@ -304,7 +341,7 @@ function detectRBCLines(imgID, annotate) {
     // Store results for caller to read
     lastAngleDeg  = bestAngleDeg;
     lastPeakCount = count;
-    if (count > 0 && centers[0] != -1) {
+    if (count > 0) {
         lastPeakRows = centers;   // array of row positions
     } else {
         sentinel = newArray(1); sentinel[0] = -1;
@@ -312,6 +349,13 @@ function detectRBCLines(imgID, annotate) {
     }
 
     return count;
+}
+
+function usesCrowdedPeakSettings(projection, height) {
+    probe = detectAtSigmaFixed(projection, height, CROWDED_PROBE_SIGMA, MIN_DISTANCE);
+    if (probe[0] != -1 && probe.length * 3000 >= CROWDED_PEAKS_PER_3000_ROWS * height)
+        return true;
+    return false;
 }
 
 // ── AUTO-SIGMA + PERIOD-GUIDED DETECTION ─────────────────────
@@ -329,7 +373,7 @@ function detectRBCLines(imgID, annotate) {
 // This handles dense (215, period=7), moderate (211, period=42),
 // and sparse (202-207, period=100-250) images correctly.
 //
-function autoSigmaDetect(proj, H) {
+function autoSigmaDetect(proj, H, divisor, finalDistanceFloor) {
     sigmaLadder = newArray(0.5, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 12.0);
     nLadder     = sigmaLadder.length;
 
@@ -425,8 +469,8 @@ function autoSigmaDetect(proj, H) {
     }
 
     // Derive detection parameters from period
-    sigma2   = maxOf(0.5,  period / 8.0);
-    minDist2 = maxOf(3,    round(period * 0.40));
+    sigma2   = maxOf(0.5,  period / divisor);
+    minDist2 = maxOf(finalDistanceFloor, round(period * 0.40));
     // Cap: sigma must not span more than half a period
     if (sigma2 > period * 0.45) sigma2 = period * 0.45;
 
@@ -462,7 +506,7 @@ function detectAtSigmaFixed(proj, H, sigma, minDist) {
     lMin_f    = localMinFilter(projSm_f, winSize_f, H);
     lMax_f    = localMaxFilter(projSm_f, winSize_f, H);
     res_f     = findPeaksAdaptive(projSm_f, lMin_f, lMax_f,
-                                   REL_THRESHOLD, minDist, EDGE_ZONE, H);
+                                   REL_THRESHOLD, minDist);
     if (res_f.length == 0) {
         sen_f = newArray(1); sen_f[0] = -1; return sen_f;
     }
@@ -482,7 +526,7 @@ function detectAtSigmaFixedDense(proj, H, sigma, minDist) {
     lMin_d    = localMinFilter(projSm_d, winSize_d, H);
     lMax_d    = localMaxFilter(projSm_d, winSize_d, H);
     res_d     = findPeaksAdaptive(projSm_d, lMin_d, lMax_d,
-                                   REL_THRESHOLD, minDist, EDGE_ZONE, H);
+                                   REL_THRESHOLD, minDist);
     if (res_d.length == 0) {
         sen_d = newArray(1); sen_d[0] = -1; return sen_d;
     }
@@ -494,7 +538,7 @@ function detectAtSigmaFixedDense(proj, H, sigma, minDist) {
 // plateau → period-guided final detection.  No Rule 0, no Rule 2a,
 // no baseline subtraction.  Used when the primary pass is flagged.
 // Variable names use _v9 suffix to avoid IJM global-scope collisions.
-function autoSigmaDetectV9(proj_v9, H_v9) {
+function autoSigmaDetectV9(proj_v9, H_v9, divisor_v9, distanceFloor_v9) {
     sigLad_v9 = newArray(0.5, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 12.0);
     nLad_v9   = sigLad_v9.length;
 
@@ -533,8 +577,8 @@ function autoSigmaDetectV9(proj_v9, H_v9) {
         period_v9 = H_v9 / pN_v9;
     }
 
-    sig2_v9 = maxOf(0.5,  period_v9 / 8.0);
-    md2_v9  = maxOf(3,    round(period_v9 * 0.40));
+    sig2_v9 = maxOf(0.5,  period_v9 / divisor_v9);
+    md2_v9  = maxOf(distanceFloor_v9, round(period_v9 * 0.40));
     if (sig2_v9 > period_v9 * 0.45) sig2_v9 = period_v9 * 0.45;
 
     res_v9 = detectAtSigmaFixed(proj_v9, H_v9, sig2_v9, md2_v9);
@@ -582,6 +626,88 @@ function buildProjection(pixels, H, W, slope, fillVal) {
         proj[y] = sum / W;
     }
     return proj;
+}
+
+// An intercept can be outside the image while its tilted streak is visible
+// over part of the scan. Use only columns with a center and two valid flanks.
+function recoverEdgeStreaks(pixels, height, width, slope, detected) {
+    if (width < 3) return detected;
+    offsets = newArray(width);
+    for (x = 0; x < width; x++) offsets[x] = round(x * slope);
+    endShift = offsets[width - 1];
+    if (endShift == 0) return detected;
+    minShift = minOf(0, endShift);
+    maxShift = maxOf(0, endShift);
+
+    gaps = newArray(detected.length - 1);
+    for (i = 0; i < gaps.length; i++) gaps[i] = detected[i + 1] - detected[i];
+    Array.sort(gaps);
+    period = (gaps[floor((gaps.length - 1) / 2)] + gaps[floor(gaps.length / 2)]) / 2;
+    flank = maxOf(2, minOf(12, round(period / 4)));
+    minGap = maxOf(2, round(period * 0.30));
+
+    // Keep the two searches disjoint even when the shift spans the image.
+    midpoint = floor((height - 1 + endShift) / 2);
+    result = recoverEdgeWindow(pixels, height, width, offsets, minShift,
+                               minOf(maxShift, midpoint + 1), flank, minGap, detected);
+    result = recoverEdgeWindow(pixels, height, width, offsets,
+                               maxOf(height + minShift - 1, midpoint - 1),
+                               height + maxShift - 1, flank, minGap, result);
+    Array.sort(result);
+    return result;
+}
+
+function recoverEdgeWindow(pixels, height, width, offsets, first, last, flank, minGap, detected) {
+    n = last - first + 1;
+    if (n < 3) return detected;
+    scores = newArray(n);
+    supported = newArray(n);
+    for (i = 0; i < n; i++) {
+        valid = 0;
+        agreeing = 0;
+        contrast = 0;
+        for (x = 0; x < width; x++) {
+            y = first + i - offsets[x];
+            if (y < flank || y + flank >= height) continue;
+            center = pixels[y * width + x];
+            above = pixels[(y - flank) * width + x];
+            below = pixels[(y + flank) * width + x];
+            dip = minOf(above, below) - center;
+            contrast += dip;
+            valid++;
+            if (dip >= EDGE_MIN_CONTRAST / 2) agreeing++;
+        }
+        if (valid >= maxOf(3, width * EDGE_MIN_COVERAGE)) {
+            scores[i] = contrast / valid;
+            if (agreeing >= EDGE_MIN_SUPPORT * valid) supported[i] = 1;
+        }
+    }
+
+    // Consider stronger candidates first and avoid duplicating a streak
+    // already found by the main detector or by this edge pass.
+    order = Array.rankPositions(scores);
+    result = newArray(detected.length + n);
+    for (i = 0; i < detected.length; i++) result[i] = detected[i];
+    used = detected.length;
+    for (j = n - 1; j >= 0; j--) {
+        i = order[j];
+        if (scores[i] < EDGE_MIN_CONTRAST) break;
+        if (!supported[i] || i == 0 || i == n - 1) continue;
+        if (scores[i] <= scores[i - 1] || scores[i] < scores[i + 1]) continue;
+        intercept = first + i;
+        separated = true;
+        for (k = 0; k < used; k++) {
+            if (abs(result[k] - intercept) < minGap) {
+                separated = false;
+                break;
+            }
+        }
+        if (separated) {
+            result[used] = intercept;
+            used++;
+        }
+    }
+    return Array.slice(result, 0, used);
 }
 
 // ── PROJECTION VARIANCE ──────────────────────────────────────
@@ -641,7 +767,7 @@ function localMaxFilter(arr, winSize, n) {
 }
 
 // ── ADAPTIVE PEAK FINDER ─────────────────────────────────────
-function findPeaksAdaptive(arr, localMin, localMax, relThresh, minDist, edgeZone, H) {
+function findPeaksAdaptive(arr, localMin, localMax, relThresh, minDist) {
     n = arr.length;
     checkList   = newArray(n + 2);
     nCheck = 0;
@@ -855,7 +981,7 @@ function computeMetrics(count, duration, angleDeg, meta, peakRows, peakCount) {
         metrics[2] = metrics[0] / metrics[1];
 
     // Inter-RBC interval CV from peak row positions
-    if (peakCount >= 3 && peakRows[0] != -1) {
+    if (peakCount >= 3) {
         n = peakCount;
         sumSp = 0;
         for (k = 0; k < n - 1; k++) sumSp += peakRows[k+1] - peakRows[k];

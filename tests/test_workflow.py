@@ -109,6 +109,7 @@ class WorkflowTests(unittest.TestCase):
             macro = build_macro(records, output, 10)
             self.assertNotIn('macro "RBC Linescan Analyzer2.0"', macro)
             self.assertIn('count=detectRBCLines(imgID, true)', macro)
+            self.assertIn('var ADAPT_CROWDED_SCANS = false;', macro)
             for n in range(2):
                 (output/'detections'/f'{n}.txt').write_text('45\nOK\n10\n20\n30\n')
             import_detections(records, output)

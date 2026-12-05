@@ -917,6 +917,7 @@ class App:
         self.fiji = tk.StringVar(value='/Applications/Fiji.app/Contents/MacOS/ImageJ-macosx')
         self.duration = tk.StringVar(value='1.0')
         self.workers = tk.IntVar(value=min(2, os.cpu_count() or 1))
+        self.adaptive_peaks = tk.BooleanVar(value=False)
         ttk.Label(root, textvariable=self.brand, style='Brand.TLabel', padding=(12, 10)).pack(fill='x')
         self.main_terminal = CyberTerminal(root)
         self.theme_terminals = [self.main_terminal]
@@ -942,6 +943,9 @@ class App:
         themes = ttk.Combobox(form, textvariable=self.theme, values=('Standard', 'Arasaka', 'Ocean', 'Seattle', 'Seattle Rain', 'Tokyo'), state='readonly', width=18)
         themes.grid(row=4, column=1, sticky='w', pady=(6, 0))
         themes.bind('<<ComboboxSelected>>', self.apply_theme)
+        self.adaptive_peak_control = ttk.Checkbutton(
+            form, text='Experimental crowded-scan detection', variable=self.adaptive_peaks)
+        self.adaptive_peak_control.grid(row=5, column=1, sticky='w', pady=(6, 0))
         actions = self.surface(root, padding=(10,0))
         actions.pack(fill='x')
         self.run_button = ttk.Button(actions, text='Run entire folder', command=self.run)
@@ -1326,6 +1330,7 @@ class App:
     def set_busy(self, busy):
         self.busy = busy
         self.worker_control.configure(state='disabled' if busy else 'normal')
+        self.adaptive_peak_control.configure(state='disabled' if busy else 'normal')
         for button in (self.run_button, self.resume_button):
             button.configure(state='disabled' if busy else 'normal')
         self.open_editor_button.configure(state='normal' if self.records and not busy else 'disabled')
@@ -1342,6 +1347,7 @@ class App:
             executable = Path(self.fiji.get()).expanduser()
             duration = float(self.duration.get())
             workers = self.workers.get()
+            adaptive_peaks = self.adaptive_peaks.get()
             if not 1 <= workers <= 8:
                 raise ValueError('Simultaneous images must be between 1 and 8.')
             if not source.is_dir() or not self.source.get():
@@ -1360,16 +1366,22 @@ class App:
         self.progress.configure(mode='indeterminate')
         self.progress.start(15)
         self.progress_text.set('Collecting input files…')
-        threading.Thread(target=self.worker, args=(source, output, executable, duration, workers), daemon=True).start()
+        threading.Thread(target=self.worker, args=(source, output, executable, duration, workers),
+                         kwargs={'adaptive_peaks': adaptive_peaks}, daemon=True).start()
 
-    def worker(self, source, output, executable, duration, workers=1):
+    def worker(self, source, output, executable, duration, workers=1, *, adaptive_peaks=False):
         processes = []
         try:
             records = prepare(source, output, lambda line:self.events.put(('log', line)))
             if not records:
                 raise ValueError('No images to analyze.')
+            profile = 'v16-crowded-experimental' if adaptive_peaks else 'v16-standard'
+            for record in records:
+                record['detector_profile'] = profile
             workers = min(max(1, workers), len(records))
             self.events.put(('log', f'Analyzing {len(records)} images with {workers} Fiji worker(s). Output: {output}'))
+            if adaptive_peaks:
+                self.events.put(('log', 'Experimental crowded-scan detection enabled.'))
             self.events.put(('status', f'Analyzing up to {workers} images simultaneously. The editor opens when the batch finishes.'))
             self.events.put(('progress', (0, len(records))))
             with ExitStack() as stack:
@@ -1380,10 +1392,11 @@ class App:
                     macro = output / ('run_analysis.ijm' if workers == 1 else f'run_analysis_worker_{worker+1}.ijm')
                     marker = 'complete.txt' if workers == 1 else f'worker_{worker+1}_complete.txt'
                     if workers == 1:
-                        macro.write_text(build_macro(records, output, duration))
+                        macro.write_text(build_macro(records, output, duration, adaptive_peaks=adaptive_peaks))
                         log = summary
                     else:
-                        macro.write_text(build_macro(records, output, duration, indices=indices, completion_name=marker))
+                        macro.write_text(build_macro(records, output, duration, indices=indices,
+                                                     completion_name=marker, adaptive_peaks=adaptive_peaks))
                         log = stack.enter_context((output / f'fiji_worker_{worker+1}.log').open('w'))
                         summary.write(f'Worker {worker+1}: {len(indices)} images; log: {log.name}\n')
                         summary.flush()
