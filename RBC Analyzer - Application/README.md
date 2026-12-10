@@ -17,6 +17,9 @@ b. Fallback duration - used if the scan timing is not available
 c. Simultaneous images - increasing the number speeds up analysis but uses more CPU  
 d. Appearance - Fun themes. Doesn’t affect analysis  
 2. Click “Run Entire Folder” and wait until the editor window opens  
+
+**Evidence-guided recovery** is the default detector for new runs. Choose **Legacy (v16)** in the Detector menu to reproduce the previous Standard detector for comparisons.
+
 ## Review and Correct Scans
 The red lines mark the RBC streaks the algorithm counted. Check the entire image from top to bottom. Each RBC  
 streak should have one red line.  

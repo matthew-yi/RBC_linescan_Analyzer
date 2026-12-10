@@ -8,10 +8,37 @@ from PIL import Image
 from pathlib import Path
 from collect_linescans_updated import collect_linescans
 from rbc_workflow import prepare, build_macro, import_detections, result_row, save_session, final_rows, export_final_results
+from rbc_workflow import TRAINING_REASONS
 
 XML = '''<PVScan><PVStateShard><PVStateValue key="micronsPerPixel"><IndexedValue index="XAxis" value="0.5"/></PVStateValue></PVStateShard><Sequence cycle="1"><Frame index="1"><PVStateShard><PVStateValue key="scanLinePeriod" value="0.001"/><PVStateValue key="framePeriod" value="2"/></PVStateShard></Frame><Frame index="2"><PVStateShard><PVStateValue key="scanLinePeriod" value="0.002"/><PVStateValue key="framePeriod" value="4"/></PVStateShard></Frame></Sequence></PVScan>'''
 
 class WorkflowTests(unittest.TestCase):
+    def test_training_labels_export_tracks_balanced_edits_and_cleared_reasons(self):
+        record = dict(image='1_scan.tif', peaks=[10, 30], automatic_peaks=[10, 20],
+                      meta=[2, -1, -1, -1], angle=0, reviewed=False)
+        with tempfile.TemporaryDirectory() as temp:
+            output = Path(temp)
+            export = output / 'RBC_Training_Labels.csv'
+            save_session([record], output)
+            self.assertFalse(export.exists())
+
+            record['training_reasons'] = ['Missed edges', 'Missed middle streaks', 'Added streaks (false positive)']
+            save_session([record], output)
+            reopened = json.loads((output / 'session.json').read_text())[0]
+            self.assertEqual(reopened['training_reasons'], record['training_reasons'])
+            with export.open() as handle:
+                row = next(csv.DictReader(handle))
+            self.assertEqual((row['Count Difference'], row['Lines Added'], row['Lines Removed']),
+                             ('0', '1', '1'))
+            self.assertEqual([row[reason] for reason in TRAINING_REASONS], ['1', '0', '0', '1', '1'])
+            self.assertEqual(row['Reviewed'], 'False')
+
+            reopened['training_reasons'] = []
+            save_session([reopened], output)
+            with export.open() as handle:
+                row = next(csv.DictReader(handle))
+            self.assertEqual([row[reason] for reason in TRAINING_REASONS], ['0'] * len(TRAINING_REASONS))
+
     def test_final_corrected_excel_and_review_gate(self):
         records = [dict(image='2_scan.tif', peaks=[10, 40, 50], automatic_peaks=[10, 20, 30],
                         meta=[1.5, -1, -1, -1], angle=0, reviewed=True),
@@ -110,9 +137,22 @@ class WorkflowTests(unittest.TestCase):
             self.assertNotIn('macro "RBC Linescan Analyzer2.0"', macro)
             self.assertIn('count=detectRBCLines(imgID, true)', macro)
             self.assertIn('var ADAPT_CROWDED_SCANS = false;', macro)
+            self.assertIn('var USE_COUNT_PROFILES = false;', macro)
+            self.assertIn('var USE_EVIDENCE_RECOVERY = true;', macro)
+            legacy = build_macro(records, output, 10, evidence_recovery=False)
+            self.assertIn('var USE_EVIDENCE_RECOVERY = false;', legacy)
+            profiled = build_macro(records, output, 10, count_profiles=True)
+            self.assertIn('var USE_COUNT_PROFILES = true;', profiled)
+            self.assertIn('var USE_EVIDENCE_RECOVERY = false;', profiled)
             for n in range(2):
                 (output/'detections'/f'{n}.txt').write_text('45\nOK\n10\n20\n30\n')
+            (output/'detections'/'1.txt').write_text('45\nOK\nPROFILE:high,194,241\n10\n20\n30\n')
             import_detections(records, output)
+            self.assertNotIn('count_profile', records[0])
+            self.assertEqual(records[1]['count_profile'], 'high')
+            self.assertEqual(records[1]['first_pass_count'], 194)
+            self.assertEqual(records[1]['permissive_peak_count'], 241)
+            self.assertEqual(records[1]['peaks'], [10, 20, 30])
             records[0]['peaks'].append(40)
             records[0]['reviewed'] = True
             save_session(records, output)
@@ -126,6 +166,28 @@ class WorkflowTests(unittest.TestCase):
             self.assertEqual(row['Inter-RBC CV'], 0)
             with (output/'RBC_Results.csv').open() as handle:
                 self.assertEqual(len(list(csv.DictReader(handle))), 2)
+
+    def test_evidence_recovery_import_keeps_peak_rows_and_review_flag(self):
+        record = dict(image='1_scan.tif', meta=[2, -1, -1, -1], reviewed=False)
+        with tempfile.TemporaryDirectory() as temp:
+            output = Path(temp)
+            macro = build_macro([record], output, 2)
+            self.assertIn('var USE_EVIDENCE_RECOVERY = true;', macro)
+            self.assertIn('var USE_COUNT_PROFILES = false;', macro)
+            (output / 'detections').mkdir()
+            (output / 'detections/0.txt').write_text(
+                '82\nFLAG (under-resolved search-limit angle; inspect broad streaks)\n'
+                'RECOVERY:steep-angle-alias,610\n1308\n2914\n'
+            )
+
+            import_detections([record], output)
+
+            restored = json.loads((output / 'session.json').read_text())[0]
+            self.assertEqual(restored['recovery_method'], 'steep-angle-alias')
+            self.assertEqual(restored['first_pass_count'], 610)
+            self.assertEqual(restored['automatic_peaks'], [1308, 2914])
+            self.assertEqual(restored['peaks'], [1308, 2914])
+            self.assertTrue(restored['qc'].startswith('FLAG'))
 
     def test_no_images(self):
         with tempfile.TemporaryDirectory() as temp:

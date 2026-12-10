@@ -1,5 +1,5 @@
 // ============================================================
-//  RBC Linescan Analyzer  v16
+//  RBC Linescan Analyzer  v18
 //  Fiji/ImageJ Macro
 //
 //  ALGORITHM:
@@ -15,8 +15,9 @@
 //     - Sweep sigma [0.5..12], find first stable plateau (<20% change).
 //     - Dense/clean images: use sigma=0.5 directly.
 //     - Blurry/sparse images: scale sigma and min_dist to period.
-//  5. Recover partial streaks from visible columns at the image edges,
-//     then draw the detected streaks.
+//  5. Recover partial streaks at the image edges. Check for tightly spaced
+//     bands, corroborate peaks discarded by fallback, and recheck under-resolved
+//     fits at the angle search limit before drawing the detected streaks.
 //  6. Compute and report:
 //       RBC flux       = count / duration  (RBCs/s)
 //       RBC velocity   = (µm/pixel / s/line) / tan(angle)  (µm/s)
@@ -44,8 +45,10 @@ var REL_THRESHOLD = 0.18;
 // Higher value rejects weak noise peaks while still catching real RBC bands.
 var SPARSE_REL_THRESHOLD = 0.30;
 
-// Experimental settings selected per run in the desktop app.
+// Detector settings selected per run in the desktop app.
 var ADAPT_CROWDED_SCANS = false;
+var USE_COUNT_PROFILES = false;
+var USE_EVIDENCE_RECOVERY = true;
 var CROWDED_PROBE_SIGMA = 3.0;
 var CROWDED_PEAKS_PER_3000_ROWS = 125;
 var CROWDED_REL_THRESHOLD = 0.24;
@@ -82,6 +85,10 @@ var lastPeakRows   = 0;     // sentinel — replaced with peak array after detec
 var lastPeakCount  = 0;     // number of valid peaks stored
 var lastPlasmaFlag = false; // true if primary detection was flagged (fallback used)
 var lastQCString   = "OK";  // "OK" or "FLAG (fallback used)"
+var lastCountProfile = "standard-qc";
+var lastFirstPassCount = 0;
+var lastProbeCount = 0;
+var lastRecoveryMethod = "unchanged";
 
 // ── MAIN MENU ────────────────────────────────────────────────
 macro "RBC Linescan Analyzer2.0" {
@@ -177,6 +184,10 @@ function runBatchMode() {
 
 // ── CORE DETECTION ───────────────────────────────────────────
 function detectRBCLines(imgID, annotate) {
+    lastRecoveryMethod = "unchanged";
+    lastCountProfile = "standard-qc";
+    lastFirstPassCount = 0;
+    lastProbeCount = 0;
     selectImage(imgID);
     W = getWidth();
     H = getHeight();
@@ -274,6 +285,7 @@ function detectRBCLines(imgID, annotate) {
     // ── Plasma / noise check on primary result ───────────────────
     // Spacing CV > 0.55 or implied period < 3.5 lines = suspect count.
     lastPlasmaFlag = false;
+    spacingCV = 0;
     lastQCString   = "OK";
     if (count > 1 && centers[0] != -1) {
         spacingSum = 0; spacingSumSq = 0;
@@ -301,6 +313,7 @@ function detectRBCLines(imgID, annotate) {
         centersV9 = autoSigmaDetectV9(bestProj, H, sigmaDivisor, minFinalDistance);
         if (centersV9[0] == -1) countV9 = 0; else countV9 = centersV9.length;
         print("Pass2 (V9 fallback): " + countV9 + " RBCs");
+        firstPassPeaks = centers;
         centers = centersV9;
         count   = countV9;
         lastQCString = "FLAG (fallback used)";
@@ -319,6 +332,47 @@ function detectRBCLines(imgID, annotate) {
         if (centers.length > count)
             print("Partial streaks recovered at image edges: " + (centers.length - count));
         count = centers.length;
+    }
+
+    lastFirstPassCount = count;
+    if (USE_EVIDENCE_RECOVERY && count > 1) {
+        if (abs(bestAngleDeg) >= MAX_ANGLE_DEG + ANGLE_STEP_COARSE - ANGLE_STEP_FINE / 2
+            && H / count < abs(bestSlope)) {
+            lastQCString = "FLAG (under-resolved search-limit angle; inspect original detections)";
+            steepPeaks = steepFallback(pixels, H, W, bestSlope, centers);
+            if (steepPeaks.length < count) {
+                lastRecoveryMethod = "steep-angle-alias";
+                lastQCString = "FLAG (under-resolved search-limit angle; inspect broad streaks)";
+                centers = steepPeaks;
+                count = centers.length;
+            }
+        }
+    }
+    if (USE_EVIDENCE_RECOVERY && lastPlasmaFlag && abs(bestAngleDeg) <= 40 && spacingCV <= 0.65) {
+        if (count >= 3 && firstPassPeaks.length > count) {
+            centers = recoverCorroboratedFallbackPeaks(pixels, H, W, bestSlope, centers, firstPassPeaks);
+            if (centers.length > count)
+                lastRecoveryMethod = "corroborated-fallback";
+            count = centers.length;
+        }
+    }
+    if (USE_EVIDENCE_RECOVERY && lastRecoveryMethod == "unchanged" && count >= 220
+        && abs(bestAngleDeg) <= 34) {
+        finePeaks = recoverFinePeriodStreaks(pixels, H, W, bestSlope, centers);
+        if (finePeaks.length > count) {
+            lastRecoveryMethod = "fine-period";
+            centers = finePeaks;
+            count = centers.length;
+        }
+    }
+    if (USE_EVIDENCE_RECOVERY && count != lastFirstPassCount)
+        print("Evidence recovery: " + lastRecoveryMethod + "; " + lastFirstPassCount + " to " + count);
+    if (USE_COUNT_PROFILES && count > 0
+        && abs(bestAngleDeg) < MAX_ANGLE_DEG + ANGLE_STEP_COARSE - ANGLE_STEP_FINE / 2) {
+        centers = applyCountProfile(pixels, H, W, bestSlope, bestProj, centers);
+        count = centers.length;
+        print("Count profile: " + lastCountProfile + "; first pass: " + lastFirstPassCount
+              + "; probe: " + lastProbeCount + "; final: " + count);
     }
 
     if (annotate && count > 0) {
@@ -351,11 +405,199 @@ function detectRBCLines(imgID, annotate) {
     return count;
 }
 
+function corroboratedRidge(pixels, height, width, shifts, intercept) {
+    split1 = floor((width + 2) / 3);
+    split2 = split1 + floor((width - split1 + 1) / 2);
+    bestStrength = 0;
+    bestSupport = 0;
+    for (wing = 2; wing <= 8; wing++) {
+        if (wing == 5 || wing == 7) continue;
+        strength = newArray(3);
+        support = newArray(3);
+        for (x = 0; x < width; x++) {
+            y = intercept - shifts[x];
+            if (y < wing || y + wing >= height) continue;
+            strip = 0;
+            if (x >= split1) strip = 1;
+            if (x >= split2) strip = 2;
+            dip = minOf(pixels[(y-wing)*width+x], pixels[(y+wing)*width+x]) - pixels[y*width+x];
+            strength[strip] += dip;
+            if (dip >= 0.015) support[strip]++;
+        }
+        strength[0] /= split1;
+        strength[1] /= split2-split1;
+        strength[2] /= width-split2;
+        support[0] /= split1;
+        support[1] /= split2-split1;
+        support[2] /= width-split2;
+        Array.sort(strength);
+        Array.sort(support);
+        bestStrength = maxOf(bestStrength, strength[1]);
+        bestSupport = maxOf(bestSupport, support[1]);
+    }
+    return newArray(bestStrength, bestSupport);
+}
+
+function recoverCorroboratedFallbackPeaks(pixels, height, width, slope, detected, primaryPeaks) {
+    n = detected.length;
+    if (width < 3 || n < 3) return detected;
+    shifts = newArray(width);
+    for (x = 0; x < width; x++) shifts[x] = round(x*slope);
+    lastShift = shifts[width-1];
+
+    gaps = newArray(n-1);
+    baselineStrengths = newArray(n);
+    for (i = 0; i < n; i++) {
+        if (i > 0) gaps[i-1] = detected[i]-detected[i-1];
+        evidence = corroboratedRidge(pixels,height,width,shifts,detected[i]);
+        baselineStrengths[i] = evidence[0];
+    }
+    Array.sort(gaps);
+    Array.sort(baselineStrengths);
+    period = (gaps[floor((n-2)/2)] + gaps[floor((n-1)/2)])/2;
+    typical = maxOf(0.01, (baselineStrengths[floor((n-1)/2)] + baselineStrengths[floor(n/2)])/2);
+    minDistance = maxOf(3, 0.12*period);
+    // Check discarded primary peaks against the contrast of retained streaks.
+    strength = newArray(primaryPeaks.length);
+    j = 0;
+    for (i = 0; i < primaryPeaks.length; i++) {
+        position = primaryPeaks[i];
+        if (position-maxOf(0,lastShift)<3 || position-minOf(0,lastShift)>=height-3) continue;
+        while (j < n) {
+            if (detected[j] >= position) break;
+            j++;
+        }
+        if (j == 0 || j == n) continue;
+        if (minOf(position-detected[j-1],detected[j]-position)<minDistance) continue;
+        evidence = corroboratedRidge(pixels,height,width,shifts,position);
+        if (evidence[0]>=maxOf(0.025, 0.60*typical) && evidence[1]>=0.55)
+            strength[i] = evidence[0];
+    }
+    // Favor stronger peaks when nearby candidates compete for the same streak.
+    order = Array.rankPositions(strength);
+    merged = newArray(n+primaryPeaks.length);
+    for(i=0;i<n;i++) merged[i]=detected[i];
+    used=n;
+    for(i=order.length-1;i>=0;i--) {
+        idx=order[i];
+        if (strength[idx]<=0) break;
+        position=primaryPeaks[idx];
+        separate=true;
+        for(j=n;j<used;j++) {
+            if (abs(merged[j]-position)<3) {
+                separate=false;
+                break;
+            }
+        }
+        if (separate) {
+            merged[used]=position;
+            used++;
+        }
+    }
+    result=Array.slice(merged,0,used);
+    Array.sort(result);
+    return result;
+}
+
 function usesCrowdedPeakSettings(projection, height) {
     probe = detectAtSigmaFixed(projection, height, CROWDED_PROBE_SIGMA, MIN_DISTANCE);
     if (probe[0] != -1 && probe.length * 3000 >= CROWDED_PEAKS_PER_3000_ROWS * height)
         return true;
     return false;
+}
+
+function countProfileRidge(imagePixels, height, width, columnShifts, intercept) {
+    ridgeStrength = 0;
+    ridgeSupport = 0;
+    for (col = 0; col < width; col++) {
+        row = intercept - columnShifts[col];
+        if (row < 2 || row + 2 >= height) continue;
+        dip = minOf(imagePixels[(row - 2) * width + col], imagePixels[(row + 2) * width + col])
+              - imagePixels[row * width + col];
+        ridgeStrength += dip;
+        if (dip >= 0.025) ridgeSupport++;
+    }
+    return newArray(ridgeStrength / width, ridgeSupport / width);
+}
+
+function applyCountProfile(imagePixels, height, width, slope, projection, detected) {
+    originalCount = detected.length;
+    lastCountProfile = "medium";
+    if (originalCount < 50)
+        lastCountProfile = "low";
+    if (originalCount >= 200)
+        lastCountProfile = "high";
+    if (originalCount >= 50 && originalCount < 165) return detected;
+    shifts = newArray(width);
+    for (column = 0; column < width; column++) shifts[column] = round(column * slope);
+    if (originalCount < 50) {
+        lowPeaks = filterLowCountPeaks(imagePixels, height, width, shifts, detected);
+        return lowPeaks;
+    }
+
+    savedRelativeThreshold = REL_THRESHOLD;
+    REL_THRESHOLD = 0.22;
+    probe = detectAtSigmaFixedDense(projection, height, 0.65, 2);
+    REL_THRESHOLD = savedRelativeThreshold;
+    if (probe[0] == -1) return detected;
+    lastProbeCount = probe.length;
+    if (originalCount < 200 && lastProbeCount < 200) return detected;
+
+    merged = newArray(originalCount + probe.length);
+    for (existing = 0; existing < originalCount; existing++) merged[existing] = detected[existing];
+    used = originalCount;
+    for (candidate = 0; candidate < probe.length; candidate++) {
+        position = probe[candidate];
+        ridge = countProfileRidge(imagePixels, height, width, shifts, position);
+        if (ridge[0] < 0.015 || ridge[1] < 0.35) continue;
+        separate = true;
+        for (other = 0; other < used; other++) {
+            if (abs(merged[other] - position) < 2) {
+                separate = false;
+                break;
+            }
+        }
+        if (separate) {
+            merged[used] = position;
+            used++;
+        }
+    }
+    // Promote a borderline scan only with multiple independently supported peaks.
+    if (originalCount < 200 && used - originalCount < 2) return detected;
+    lastCountProfile = "high";
+    output = Array.slice(merged, 0, used);
+    Array.sort(output);
+    return output;
+}
+
+function filterLowCountPeaks(imagePixels, height, width, shifts, detected) {
+    n = detected.length;
+    if (n < 5) return detected;
+    gaps = newArray(n - 1);
+    for (index = 0; index < gaps.length; index++) gaps[index] = detected[index+1] - detected[index];
+    Array.sort(gaps);
+    period = (gaps[floor((gaps.length-1)/2)] + gaps[floor(gaps.length/2)]) / 2;
+    keep = newArray(n);
+    keep[0] = detected[0];
+    kept = 1;
+    for (index = 1; index < n - 1; index++) {
+        position = detected[index];
+        leftGap = position - keep[kept - 1];
+        rightGap = detected[index+1] - position;
+        endShift = shifts[width - 1];
+        if (position - maxOf(0, endShift) >= 2 && position - minOf(0, endShift) < height - 2
+            && minOf(leftGap, rightGap) <= 0.40 * period && leftGap + rightGap <= 1.25 * period) {
+            ridge = countProfileRidge(imagePixels, height, width, shifts, position);
+            leftRidge = countProfileRidge(imagePixels, height, width, shifts, keep[kept - 1]);
+            rightRidge = countProfileRidge(imagePixels, height, width, shifts, detected[index+1]);
+            if (ridge[1] < 0.12 && ridge[0] < 0.4 * maxOf(leftRidge[0], rightRidge[0])) continue;
+        }
+        keep[kept] = position;
+        kept++;
+    }
+    keep[kept] = detected[n - 1];
+    lowResult = Array.slice(keep, 0, kept + 1);
+    return lowResult;
 }
 
 // ── AUTO-SIGMA + PERIOD-GUIDED DETECTION ─────────────────────
@@ -1088,4 +1330,257 @@ function isImageFile(fname, exts) {
         if (endsWith(lower, exts[e])) return true;
     }
     return false;
+}
+
+// At an angle-search endpoint, a reported average spacing below one
+// spatial pixel is not resolvable. Require corroborated broad bands in a
+// valid-pixel projection before replacing that aliased result.
+function steepFallback(pixels, height, width, slope, original) {
+    if (width < 2) return original;
+    bandScale = 2 * abs(slope);
+    columnShift = newArray(width);
+    columnMean = newArray(width);
+    for (col = 0; col < width; col++) {
+        columnShift[col] = round(col * slope);
+        columnAverage = 0;
+        for (line = 0; line < height; line++)
+            columnAverage += pixels[line * width + col];
+        columnMean[col] = columnAverage / height;
+    }
+
+    leftSignal = steepBandProfile(pixels, height, width, columnShift, columnMean,
+                                  0, floor(width / 2), bandScale);
+    rightSignal = steepBandProfile(pixels, height, width, columnShift, columnMean,
+                                   floor(width / 2), width, bandScale);
+    signal = steepBandProfile(pixels, height, width, columnShift, columnMean, 0, width, bandScale);
+    absolute = Array.copy(signal);
+    Array.sort(absolute);
+    midpoint = absolute[floor(height / 2)];
+    for (line = 0; line < height; line++) absolute[line] = abs(signal[line] - midpoint);
+    Array.sort(absolute);
+    minProminence = maxOf(0.01, 3 * absolute[floor(height / 2)] / 0.6745);
+
+    positions = newArray(height);
+    used = 0;
+    for (line = 1; line < height - 1; line++) {
+        if (signal[line] <= signal[line - 1] || signal[line] < signal[line + 1]) continue;
+        coverage = 0;
+        for (col = 0; col < width; col++) {
+            sampleRow = line - columnShift[col];
+            if (sampleRow >= 0 && sampleRow < height) coverage++;
+        }
+        if (coverage < width * 0.6) continue;
+
+        peak = signal[line];
+        leftValley = peak;
+        rightValley = peak;
+        prominenceWindow = round(10 * bandScale);
+        for (neighbor = line - 1; neighbor >= maxOf(0, line - prominenceWindow); neighbor--) {
+            if (signal[neighbor] > peak) break;
+            leftValley = minOf(leftValley, signal[neighbor]);
+        }
+        for (neighbor = line + 1; neighbor <= minOf(height - 1, line + prominenceWindow); neighbor++) {
+            if (signal[neighbor] > peak) break;
+            rightValley = minOf(rightValley, signal[neighbor]);
+        }
+        if (peak - maxOf(leftValley, rightValley) < minProminence) continue;
+
+        leftMax = 0;
+        rightMax = 0;
+        halfWindow = round(bandScale);
+        for (neighbor = maxOf(0, line - halfWindow); neighbor <= minOf(height - 1, line + halfWindow); neighbor++) {
+            leftMax = maxOf(leftMax, leftSignal[neighbor]);
+            rightMax = maxOf(rightMax, rightSignal[neighbor]);
+        }
+        if (minOf(leftMax, rightMax) < 0.006) continue;
+        if (used > 0) {
+            if (line - positions[used - 1] < halfWindow) {
+                if (peak > signal[positions[used - 1]]) positions[used - 1] = line;
+                continue;
+            }
+        }
+        positions[used] = line;
+        used++;
+    }
+    if (used == 0 || used >= original.length / 2) return original;
+    reduced = Array.slice(positions, 0, used);
+    return reduced;
+}
+
+function steepBandProfile(pixels, height, width, columnShift, columnMean, first, end, scale) {
+    sums = newArray(height);
+    supports = newArray(height);
+    for (line = 0; line < height; line++) {
+        for (col = first; col < end; col++) {
+            sampleRow = line - columnShift[col];
+            if (sampleRow >= 0 && sampleRow < height) {
+                sums[line] += pixels[sampleRow * width + col] - columnMean[col];
+                supports[line]++;
+            }
+        }
+    }
+    narrowSignal = gaussianSmooth1D(sums, scale);
+    narrowSupport = gaussianSmooth1D(supports, scale);
+    wideSignal = gaussianSmooth1D(sums, 7 * scale);
+    wideSupport = gaussianSmooth1D(supports, 7 * scale);
+    valleys = newArray(height);
+    for (line = 0; line < height; line++)
+        valleys[line] = wideSignal[line]/maxOf(1, wideSupport[line])
+                      - narrowSignal[line]/maxOf(1, narrowSupport[line]);
+    return valleys;
+}
+
+// Fine-period recovery is an add-only pass. The gate uses only the baseline
+// peak count and temporal spectra from three image strips. The 0.20–0.29
+// cycles/row band corresponds to features spaced about 3.5–5 rows apart.
+function recoverFinePeriodStreaks(fpPixels, fpHeight, fpWidth, fpSlope, fpBaseline) {
+    if (fpWidth < 10 || fpHeight < 128 || fpBaseline.length < 220
+        || abs(atan(fpSlope) * 180 / PI) > 34) return fpBaseline;
+
+    fpSorted = Array.slice(fpPixels, 0, fpPixels.length);
+    Array.sort(fpSorted);
+    fpLow = finePercentile(fpSorted, 0.005);
+    fpHigh = finePercentile(fpSorted, 0.995);
+    if (fpHigh <= fpLow) return fpBaseline;
+    fpScale = 1 / (fpHigh - fpLow);
+    fpSum = newArray(fpHeight);
+    fpValid = newArray(fpHeight);
+    fpSupport = newArray(fpHeight);
+    fpBand = 0;
+    fpTotal = 0;
+    fpStripWidth = floor(fpWidth / 5);
+    fpRemainder = fpWidth % 5;
+    fpStart = 0;
+    for (fps = 0; fps < 5; fps++) {
+        fpStop = fpStart + fpStripWidth;
+        if (fps < fpRemainder) fpStop++;
+        fpStrip = newArray(fpHeight);
+        for (fpy = 0; fpy < fpHeight; fpy++) {
+            fpValue = 0;
+            fpVisible = 0;
+            for (fpx = fpStart; fpx < fpStop; fpx++) {
+                fpRow = fpy - fpx * fpSlope;
+                fpFrom = floor(fpRow);
+                if (fpFrom < 0 || fpFrom + 1 >= fpHeight) continue;
+                fpA = minOf(1, maxOf(0, (fpPixels[fpFrom * fpWidth + fpx] - fpLow) * fpScale));
+                fpB = minOf(1, maxOf(0, (fpPixels[(fpFrom+1) * fpWidth + fpx] - fpLow) * fpScale));
+                fpValue += fpA + (fpB - fpA) * (fpRow - fpFrom);
+                fpVisible++;
+            }
+            fpStrip[fpy] = fpValue / maxOf(1, fpVisible);
+            fpSum[fpy] += fpStrip[fpy] / 5;
+            fpValid[fpy] += fpVisible;
+        }
+        fpStart = fpStop;
+        if (fps > 0 && fps < 4) {
+            fpSlow = fineGaussian(fpStrip, 8);
+            for (fpy = 0; fpy < fpHeight; fpy++) fpSlow[fpy] = fpStrip[fpy] - fpSlow[fpy];
+            fpPower = finePeriodPower(fpSlow);
+            fpBand += fpPower[0];
+            fpTotal += fpPower[1];
+        }
+        fpStripTrend = fineGaussian(fpStrip, 1.4);
+        for (fpy = 0; fpy < fpHeight; fpy++) fpStripTrend[fpy] -= fpStrip[fpy];
+        fpStripPeak = fineGaussian(fpStripTrend, 0.55);
+        for (fpy = 2; fpy < fpHeight - 2; fpy++) {
+            if (fpStripPeak[fpy] - maxOf(fpStripPeak[fpy-2], fpStripPeak[fpy+2]) > 0.002)
+                fpSupport[fpy]++;
+        }
+    }
+    if (fpTotal <= 0 || fpBand / fpTotal < 0.065) return fpBaseline;
+
+    fpSlowProfile = fineGaussian(fpSum, 1.4);
+    for (fpy = 0; fpy < fpHeight; fpy++) fpSlowProfile[fpy] -= fpSum[fpy];
+    fpRidge = fineGaussian(fpSlowProfile, 0.55);
+    fpLocalMin = localMinFilter(fpRidge, 30, fpHeight);
+    fpLocalMax = localMaxFilter(fpRidge, 30, fpHeight);
+    fpNearbyMin = localMinFilter(fpRidge, 4, fpHeight);
+    fpWeight = newArray(fpHeight);
+    for (fpy = 2; fpy < fpHeight - 2; fpy++) {
+        if (fpRidge[fpy] > fpRidge[fpy-1] && fpRidge[fpy] >= fpRidge[fpy+1]
+            && fpRidge[fpy] - fpLocalMin[fpy] >= 0.16 * (fpLocalMax[fpy] - fpLocalMin[fpy])
+            && fpRidge[fpy] - fpNearbyMin[fpy] >= 0.002
+            && fpValid[fpy] >= 0.85*fpWidth && fpSupport[fpy] >= 2)
+            fpWeight[fpy] = fpRidge[fpy] - fpNearbyMin[fpy];
+    }
+
+    fpCombined = newArray(fpBaseline.length + fpHeight);
+    fpBlocked = newArray(fpHeight);
+    fpUsed = fpBaseline.length;
+    for (fpi = 0; fpi < fpUsed; fpi++) {
+        fpCombined[fpi] = fpBaseline[fpi];
+        for (fpd = -2; fpd <= 2; fpd++) {
+            fpAt = fpBaseline[fpi] + fpd;
+            if (fpAt >= 0 && fpAt < fpHeight) fpBlocked[fpAt] = 1;
+        }
+    }
+    fpOrder = Array.rankPositions(fpWeight);
+    for (fpi = fpHeight - 1; fpi >= 0; fpi--) {
+        fpAt = fpOrder[fpi];
+        if (fpWeight[fpAt] == 0) break;
+        if (fpBlocked[fpAt]) continue;
+        fpCombined[fpUsed] = fpAt;
+        fpUsed++;
+        for (fpd = -2; fpd <= 2; fpd++) fpBlocked[fpAt + fpd] = 1;
+    }
+    fpResult = Array.slice(fpCombined, 0, fpUsed);
+    Array.sort(fpResult);
+    print("Fine-period power " + d2s(fpBand/fpTotal, 4)
+          + "; additional coherent streaks: " + (fpUsed-fpBaseline.length));
+    return fpResult;
+}
+
+function finePercentile(fqValues, fqFraction) {
+    fqPosition = fqFraction * (fqValues.length-1);
+    fqLower = floor(fqPosition);
+    return fqValues[fqLower] + (fqPosition-fqLower) * (fqValues[fqLower+1]-fqValues[fqLower]);
+}
+
+function fineGaussian(fgValues, fgSigma) {
+    fgRadius = round(4 * fgSigma);
+    fgKernel = newArray(fgRadius * 2 + 1);
+    fgSum = 0;
+    for (fgk = 0; fgk < fgKernel.length; fgk++) {
+        fgDelta = (fgk - fgRadius) / fgSigma;
+        fgKernel[fgk] = exp(-0.5 * fgDelta * fgDelta);
+        fgSum += fgKernel[fgk];
+    }
+    fgResult = newArray(fgValues.length);
+    for (fgi = 0; fgi < fgValues.length; fgi++) {
+        fgValue = 0;
+        for (fgk = 0; fgk < fgKernel.length; fgk++)
+            fgValue += fgKernel[fgk] * fgValues[maxOf(0,minOf(fgValues.length-1,fgi+fgk-fgRadius))];
+        fgResult[fgi] = fgValue / fgSum;
+    }
+    return fgResult;
+}
+
+// Goertzel recurrence measures only the frequencies used by the gate.
+// Parseval's identity gives the total one-sided spectral energy.
+function finePeriodPower(fsValues) {
+    fsN = fsValues.length;
+    fsDC = 0;
+    fsNyquist = 0;
+    fsSquares = 0;
+    for (fsi = 0; fsi < fsN; fsi++) {
+        fsValue = fsValues[fsi];
+        fsDC += fsValue;
+        fsNyquist += (1 - 2 * (fsi % 2)) * fsValue;
+        fsSquares += fsValue * fsValue;
+    }
+    fsEnergy = (fsN * fsSquares + fsDC * fsDC) / 2;
+    if (fsN % 2 == 0) fsEnergy += fsNyquist * fsNyquist / 2;
+    fsBand = 0;
+    for (fsk = -floor(-0.20 * fsN); fsk < -floor(-0.29 * fsN); fsk++) {
+        fsCos = 2 * cos(2 * PI * fsk / fsN);
+        fsLast = 0;
+        fsPrior = 0;
+        for (fsi = 0; fsi < fsN; fsi++) {
+            fsNow = fsValues[fsi] + fsCos * fsLast - fsPrior;
+            fsPrior = fsLast;
+            fsLast = fsNow;
+        }
+        fsBand += maxOf(0, fsLast * fsLast + fsPrior * fsPrior - fsCos * fsLast * fsPrior);
+    }
+    return newArray(fsBand, fsEnergy);
 }

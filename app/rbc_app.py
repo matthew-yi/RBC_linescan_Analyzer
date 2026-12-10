@@ -17,6 +17,32 @@ from tkinter import filedialog, messagebox, ttk
 from native_cursor import NativeCircleCursor
 from metadata_browser import metadata_for_record, editor_fields, read_visibility, write_visibility, DEFAULT_FIELDS, associated_xml, documentation_documents
 from rbc_workflow import prepare, build_macro, import_detections, save_session, speed_measurement, streak_slope, lineal_density, restore_acquisition_metadata
+from rbc_workflow import TRAINING_REASONS, review_discrepancy
+
+
+PREVIEW_MODES = ('Original', 'Auto contrast', 'Flatten background', 'Reduce noise')
+
+
+def prepare_preview(image, mode, invert, brightness, contrast):
+    """Build a grayscale review image at the original pixel coordinates."""
+    from PIL import ImageChops, ImageFilter, ImageOps
+
+    preview = image.convert('L')
+    if mode == 'Flatten background':
+        # Estimate slow brightness drift along time independently in each column.
+        background = preview.filter(ImageFilter.BoxBlur((0, 48)))
+        preview = ImageChops.subtract(preview, background, offset=128)
+    elif mode == 'Reduce noise':
+        preview = preview.filter(ImageFilter.GaussianBlur(0.6))
+    if mode != 'Original':
+        preview = ImageOps.autocontrast(preview, cutoff=1)
+    if invert:
+        preview = ImageOps.invert(preview)
+    if brightness != 0 or contrast != 1:
+        lut = [max(0, min(255, round((v - 127.5 + brightness) * contrast + 127.5)))
+               for v in range(256)]
+        preview = preview.point(lut)
+    return preview
 
 
 def streak_segment(intercept, slope, width, height):
@@ -894,6 +920,9 @@ class SeattleBackdrop(CyberTerminal):
         self.timer=self.after(interval,self.animate)
 
 
+DEFAULT_DETECTOR = 'Evidence-guided recovery'
+
+
 class App:
     def __init__(self, root):
         self.root = root
@@ -917,7 +946,7 @@ class App:
         self.fiji = tk.StringVar(value='/Applications/Fiji.app/Contents/MacOS/ImageJ-macosx')
         self.duration = tk.StringVar(value='1.0')
         self.workers = tk.IntVar(value=min(2, os.cpu_count() or 1))
-        self.adaptive_peaks = tk.BooleanVar(value=False)
+        self.detector_mode = tk.StringVar(value=DEFAULT_DETECTOR)
         ttk.Label(root, textvariable=self.brand, style='Brand.TLabel', padding=(12, 10)).pack(fill='x')
         self.main_terminal = CyberTerminal(root)
         self.theme_terminals = [self.main_terminal]
@@ -943,8 +972,10 @@ class App:
         themes = ttk.Combobox(form, textvariable=self.theme, values=('Standard', 'Arasaka', 'Ocean', 'Seattle', 'Seattle Rain', 'Tokyo'), state='readonly', width=18)
         themes.grid(row=4, column=1, sticky='w', pady=(6, 0))
         themes.bind('<<ComboboxSelected>>', self.apply_theme)
-        self.adaptive_peak_control = ttk.Checkbutton(
-            form, text='Experimental crowded-scan detection', variable=self.adaptive_peaks)
+        self.surface(form, label=True, text='Detector').grid(row=5, column=0, sticky='w')
+        self.adaptive_peak_control = ttk.Combobox(
+            form, textvariable=self.detector_mode, state='readonly', width=30,
+            values=(DEFAULT_DETECTOR, 'Legacy (v16)', 'Experimental crowded-scan', 'Three count profiles (trial)'))
         self.adaptive_peak_control.grid(row=5, column=1, sticky='w', pady=(6, 0))
         actions = self.surface(root, padding=(10,0))
         actions.pack(fill='x')
@@ -959,8 +990,12 @@ class App:
         self.progress = ThemeProgress(root)
         self.ocean_surfaces.append(self.progress)
         self.progress.pack(fill='x', padx=10, pady=8)
-        self.open_editor_button = ttk.Button(actions, text='Open editor', command=self.open_editor, state='disabled')
+        self.open_editor_button = ttk.Button(actions, text='Open editor',
+                                             command=lambda: self.open_editor(False), state='disabled')
         self.open_editor_button.pack(side='left')
+        self.training_button = ttk.Button(actions, text='Training Mode',
+                                          command=lambda: self.open_editor(True), state='disabled')
+        self.training_button.pack(side='left', padx=(4, 0))
         self.build_editor()
         self.log = OverlayLog(root)
         self.ocean_surfaces.append(self.log)
@@ -1098,6 +1133,9 @@ class App:
         self.editor.withdraw()
         self.editor.protocol('WM_DELETE_WINDOW', self.close_editor)
         self.editor_status = tk.StringVar(value='')
+        self.training_mode = False
+        self.training_summary = tk.StringVar()
+        self.training_reasons = {reason: tk.BooleanVar(value=False) for reason in TRAINING_REASONS}
         self.measurements = tk.StringVar(value='')
         self.acquisition_label = tk.StringVar(value='')
         self.tool = tk.StringVar(value='add')
@@ -1110,6 +1148,8 @@ class App:
         self.shortcut_tag = f'RBCEditorKeys{id(self)}'
         self.show_lines = tk.BooleanVar(value=True)
         self._image_key = None
+        self.preview_mode = tk.StringVar(value=PREVIEW_MODES[0])
+        self.invert_preview = tk.BooleanVar(value=False)
         self.brightness = tk.DoubleVar(value=0)
         self.contrast = tk.DoubleVar(value=1)
         self._contrast_after = None
@@ -1148,16 +1188,26 @@ class App:
                                              command=self.selection_changed)
         self.circle_size_control.pack(fill='x',pady=(0,4))
         self.review_buttons.append(self.circle_size_control)
-        bc = ttk.LabelFrame(sidebar, text='Brightness / Contrast', padding=6)
-        bc.pack(fill='x', pady=8)
+        bc = ttk.LabelFrame(sidebar, text='Image preview', padding=6)
+        bc.pack(fill='x', pady=4)
+        self.preview_control = ttk.Combobox(
+            bc, textvariable=self.preview_mode, values=PREVIEW_MODES, state='readonly', width=20)
+        self.preview_control.pack(fill='x')
+        self.preview_control.bind('<<ComboboxSelected>>', self.adjust_contrast)
         for label, variable, low, high in [('Brightness', self.brightness, -127, 127),
                                           ('Contrast', self.contrast, .25, 4)]:
             ttk.Label(bc, text=label).pack(anchor='w')
             slider = ttk.Scale(bc, from_=low, to=high, variable=variable, command=self.adjust_contrast)
             slider.pack(fill='x')
             self.review_buttons.append(slider)
-        button = ttk.Button(bc, text='Reset B&C', command=self.reset_contrast)
-        button.pack(fill='x', pady=(4, 0))
+        preview_actions = ttk.Frame(bc)
+        preview_actions.pack(fill='x', pady=(4, 0))
+        invert = ttk.Checkbutton(preview_actions, text='Invert', variable=self.invert_preview,
+                                 command=self.adjust_contrast)
+        invert.pack(side='left')
+        self.review_buttons.append(invert)
+        button = ttk.Button(preview_actions, text='Reset preview', command=self.reset_preview)
+        button.pack(side='right')
         self.review_buttons.append(button)
         ttk.Separator(sidebar).pack(fill='x', pady=10)
         for label, command in [('Clear, edit manually', self.clear_manual), ('Revert to original', self.reset)]:
@@ -1194,7 +1244,16 @@ class App:
         self.editor_viewport = viewport
         viewport.pack(side='left', fill='both', expand=True)
         self.surface(viewport, label=True, textvariable=self.editor_status, padding=8, wraplength=300).pack(fill='x')
+        self.training_panel = ttk.LabelFrame(viewport, text='Training Mode', padding=6)
+        ttk.Label(self.training_panel, textvariable=self.training_summary, justify='left').pack(anchor='w')
+        ttk.Label(self.training_panel, text='Why did the detector disagree?').pack(anchor='w', pady=(4, 0))
+        for reason, variable in self.training_reasons.items():
+            button = ttk.Checkbutton(self.training_panel, text=reason, variable=variable,
+                                     command=self.set_training_reasons)
+            button.pack(anchor='w')
+            self.review_buttons.append(button)
         frame = self.surface(viewport)
+        self.editor_image_frame = frame
         frame.pack(fill='both', expand=True)
         self.canvas = tk.Canvas(frame, background='#202020', highlightthickness=0)
         horizontal = ttk.Scrollbar(frame, orient='horizontal', command=self.canvas.xview)
@@ -1239,12 +1298,33 @@ class App:
         for child in widget.winfo_children():
             self.bind_editor_scroll(child)
 
-    def open_editor(self):
+    def open_editor(self, training=None):
         if not self.records or self.busy:
             return
+        if training is not None:
+            self.training_mode = training
+        if self.training_mode:
+            self.training_panel.pack(fill='x', padx=8, pady=(0, 4), before=self.editor_image_frame)
+            self.refresh_training_panel(self.records[self.index])
+        else:
+            self.training_panel.pack_forget()
+        title = 'Training Mode' if self.training_mode else 'Linescan'
+        self.editor.title(f'{title} {self.index+1}/{len(self.records)} — {self.records[self.index]["image"]}')
         self.editor.deiconify()
         self.editor.lift()
         self.editor.update_idletasks()
+
+    def refresh_training_panel(self, rec):
+        added, removed = review_discrepancy(rec)
+        self.training_summary.set(
+            f'Automatic: {len(rec["automatic_peaks"])}   Current: {len(rec["peaks"])}\n'
+            f'Count difference: {added - removed:+d}   Added: {added}   Removed: {removed}')
+        for reason, variable in self.training_reasons.items():
+            variable.set(reason in rec.get('training_reasons', []))
+
+    def set_training_reasons(self):
+        rec = self.records[self.index]
+        rec['training_reasons'] = [reason for reason, selected in self.training_reasons.items() if selected.get()]
 
     def close_editor(self):
         if self.save():
@@ -1330,10 +1410,12 @@ class App:
     def set_busy(self, busy):
         self.busy = busy
         self.worker_control.configure(state='disabled' if busy else 'normal')
-        self.adaptive_peak_control.configure(state='disabled' if busy else 'normal')
+        self.adaptive_peak_control.configure(state='disabled' if busy else 'readonly')
+        self.preview_control.configure(state='disabled' if busy else 'readonly')
         for button in (self.run_button, self.resume_button):
             button.configure(state='disabled' if busy else 'normal')
         self.open_editor_button.configure(state='normal' if self.records and not busy else 'disabled')
+        self.training_button.configure(state='normal' if self.records and not busy else 'disabled')
         for button in self.review_buttons:
             button.configure(state='normal' if self.records and not busy else 'disabled')
         self.circle_size_control.configure(state='normal' if self.records and not busy and self.selection_mode.get()=='circle' else 'disabled')
@@ -1347,7 +1429,7 @@ class App:
             executable = Path(self.fiji.get()).expanduser()
             duration = float(self.duration.get())
             workers = self.workers.get()
-            adaptive_peaks = self.adaptive_peaks.get()
+            detector_mode = self.detector_mode.get()
             if not 1 <= workers <= 8:
                 raise ValueError('Simultaneous images must be between 1 and 8.')
             if not source.is_dir() or not self.source.get():
@@ -1367,21 +1449,35 @@ class App:
         self.progress.start(15)
         self.progress_text.set('Collecting input files…')
         threading.Thread(target=self.worker, args=(source, output, executable, duration, workers),
-                         kwargs={'adaptive_peaks': adaptive_peaks}, daemon=True).start()
+                         kwargs={'adaptive_peaks': detector_mode == 'Experimental crowded-scan',
+                                 'count_profiles': detector_mode == 'Three count profiles (trial)',
+                                 'evidence_recovery': detector_mode == DEFAULT_DETECTOR},
+                         daemon=True).start()
 
-    def worker(self, source, output, executable, duration, workers=1, *, adaptive_peaks=False):
+    def worker(self, source, output, executable, duration, workers=1, *, adaptive_peaks=False,
+               count_profiles=False, evidence_recovery=None):
+        if evidence_recovery is None:
+            evidence_recovery = not (adaptive_peaks or count_profiles)
         processes = []
         try:
             records = prepare(source, output, lambda line:self.events.put(('log', line)))
             if not records:
                 raise ValueError('No images to analyze.')
             profile = 'v16-crowded-experimental' if adaptive_peaks else 'v16-standard'
+            if count_profiles:
+                profile = 'v17-count-profiles-trial'
+            if evidence_recovery:
+                profile = 'v18-evidence-recovery'
             for record in records:
                 record['detector_profile'] = profile
             workers = min(max(1, workers), len(records))
             self.events.put(('log', f'Analyzing {len(records)} images with {workers} Fiji worker(s). Output: {output}'))
             if adaptive_peaks:
                 self.events.put(('log', 'Experimental crowded-scan detection enabled.'))
+            if count_profiles:
+                self.events.put(('log', 'Three count profiles trial enabled.'))
+            if evidence_recovery:
+                self.events.put(('log', 'Evidence-guided recovery enabled.'))
             self.events.put(('status', f'Analyzing up to {workers} images simultaneously. The editor opens when the batch finishes.'))
             self.events.put(('progress', (0, len(records))))
             with ExitStack() as stack:
@@ -1392,11 +1488,15 @@ class App:
                     macro = output / ('run_analysis.ijm' if workers == 1 else f'run_analysis_worker_{worker+1}.ijm')
                     marker = 'complete.txt' if workers == 1 else f'worker_{worker+1}_complete.txt'
                     if workers == 1:
-                        macro.write_text(build_macro(records, output, duration, adaptive_peaks=adaptive_peaks))
+                        macro.write_text(build_macro(records, output, duration, adaptive_peaks=adaptive_peaks,
+                                                     count_profiles=count_profiles,
+                                                     evidence_recovery=evidence_recovery))
                         log = summary
                     else:
                         macro.write_text(build_macro(records, output, duration, indices=indices,
-                                                     completion_name=marker, adaptive_peaks=adaptive_peaks))
+                                                     completion_name=marker, adaptive_peaks=adaptive_peaks,
+                                                     count_profiles=count_profiles,
+                                                     evidence_recovery=evidence_recovery))
                         log = stack.enter_context((output / f'fiji_worker_{worker+1}.log').open('w'))
                         summary.write(f'Worker {worker+1}: {len(indices)} images; log: {log.name}\n')
                         summary.flush()
@@ -1511,10 +1611,9 @@ class App:
             self.raw_metadata_cache[metadata_key] = metadata_for_record(self.records[self.index], self.output)
         self.raw_metadata = self.raw_metadata_cache[metadata_key]
         self.undo = []
-        self.reset_contrast()
         self._image_key = None
+        self.reset_contrast()
         self.open_editor()
-        self.editor.title(f'Linescan {self.index+1}/{len(self.records)} — {self.records[self.index]["image"]}')
         self.fit()
         if getattr(self, 'metadata_window', None) is not None and self.metadata_window.winfo_exists():
             self.refresh_metadata_browser()
@@ -1554,11 +1653,12 @@ class App:
         if not self.records or not hasattr(self, 'image'): return
         from PIL import Image, ImageTk
         w,h = max(1, round(self.image.width*self.scale)), max(1, round(self.image.height*self.scale))
-        # Keep the bitmap when editing lines; only rebuild it after zoom or load.
-        key = (self.index, w, h, self.brightness.get(), self.contrast.get())
+        # Overlay edits reuse the bitmap. Display settings affect only this copy.
+        settings = (self.preview_mode.get(), self.invert_preview.get(),
+                    self.brightness.get(), self.contrast.get())
+        key = (self.index, w, h, *settings)
         if key != self._image_key:
-            lut = [max(0, min(255, round((v-127.5+self.brightness.get())*self.contrast.get()+127.5))) for v in range(256)]
-            display = self.image.convert('L').point(lut)
+            display = prepare_preview(self.image, *settings)
             # Enlarging should reveal source pixels rather than blur their boundaries.
             resampling = Image.Resampling.NEAREST if self.scale >= 1 else Image.Resampling.LANCZOS
             self.photo = ImageTk.PhotoImage(display.resize((w,h), resampling))
@@ -1569,6 +1669,8 @@ class App:
         self.canvas.coords('bitmap', self.origin_x, 0)
         self.canvas.delete('lines')
         rec = self.records[self.index]
+        if self.training_mode:
+            self.refresh_training_panel(rec)
         self.selection_peaks = sorted(rec['peaks'])
         slope = streak_slope(rec)
         if self.show_lines.get() and slope is not None:
@@ -1975,6 +2077,11 @@ class App:
         self.brightness.set(0)
         self.contrast.set(1)
         self.render()
+
+    def reset_preview(self):
+        self.preview_mode.set(PREVIEW_MODES[0])
+        self.invert_preview.set(False)
+        self.reset_contrast()
 
     def save(self):
         if not self.records: return True

@@ -52,6 +52,7 @@ class ProgressTests(unittest.TestCase):
             self.assertEqual(indices, [['0', '2'], ['1', '3']])
             for proc in started:
                 self.assertIn('var ADAPT_CROWDED_SCANS = true;', proc.text)
+                self.assertIn('var USE_EVIDENCE_RECOVERY = false;', proc.text)
             self.assertTrue((output/'complete.txt').exists())
             self.assertTrue(all(0 <= done <= total == 4 for kind, value in events if kind == 'progress' for done,total in [value]))
             self.assertEqual(app.processes, [])
@@ -103,21 +104,28 @@ class ProgressTests(unittest.TestCase):
             class Process:
                 calls = 0
 
+                def __init__(self, command, **kwargs):
+                    macro = Path(command[-1]).read_text()
+                    if 'var USE_EVIDENCE_RECOVERY = true;' not in macro:
+                        raise AssertionError('Default worker macro did not enable evidence recovery')
+
                 def wait(self, timeout):
                     self.calls += 1
                     if self.calls == 1:
-                        (output / 'detections/0.txt').write_text('45\nOK\n10\n20\n30\n')
+                        (output / 'detections/0.txt').write_text('45\nOK\nRECOVERY:fine-period,2\n10\n20\n30\n')
                         raise subprocess.TimeoutExpired('Fiji', timeout)
                     (output / 'complete.txt').write_text('complete')
                     return 0
 
-            with patch('rbc_app.prepare', return_value=records), patch('rbc_app.build_macro', return_value=''), patch('rbc_app.subprocess.Popen', return_value=Process()):
+            with patch('rbc_app.prepare', return_value=records), patch('rbc_app.subprocess.Popen', side_effect=Process):
                 app.worker(output, output, Path('Fiji'), 1)
             events = list(app.events.queue)
             self.assertIn(('progress', (0, 1)), events)
             self.assertIn(('progress', (1, 1)), events)
             self.assertEqual(events[-1][0], 'done')
             self.assertEqual(records[0]['peaks'], [10, 20, 30])
+            self.assertEqual(records[0]['detector_profile'], 'v18-evidence-recovery')
+            self.assertEqual(records[0]['recovery_method'], 'fine-period')
             self.assertTrue((output / 'RBC_Results.csv').exists())
 
     def test_failure_does_not_report_completion(self):

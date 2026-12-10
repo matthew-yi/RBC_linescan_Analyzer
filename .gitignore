@@ -2,3 +2,4 @@
 .venv.previous-*/
 __pycache__/
 .DS_Store
+/.local-archive/

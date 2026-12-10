@@ -191,10 +191,17 @@ def ij_string(value):
     return json.dumps(str(value), ensure_ascii=False)
 
 
-def build_macro(records, output: Path, fallback: float, indices=None, completion_name='complete.txt', *, adaptive_peaks=False):
+def build_macro(records, output: Path, fallback: float, indices=None, completion_name='complete.txt',
+                *, adaptive_peaks=False, count_profiles=False, evidence_recovery=None):
     original = Path(__file__).with_name('RBC_Linescan_Analyzer2.0.ijm').read_text()
+    if evidence_recovery is None:
+        evidence_recovery = not (adaptive_peaks or count_profiles)
     if adaptive_peaks:
         original = original.replace('var ADAPT_CROWDED_SCANS = false;', 'var ADAPT_CROWDED_SCANS = true;', 1)
+    if count_profiles:
+        original = original.replace('var USE_COUNT_PROFILES = false;', 'var USE_COUNT_PROFILES = true;', 1)
+    if not evidence_recovery:
+        original = original.replace('var USE_EVIDENCE_RECOVERY = true;', 'var USE_EVIDENCE_RECOVERY = false;', 1)
     start = original.index('macro "RBC Linescan Analyzer2.0"')
     end = original.index('// ── SINGLE MODE', start)
     commands = ['setBatchMode(true);']
@@ -212,6 +219,8 @@ def build_macro(records, output: Path, fallback: float, indices=None, completion
             'count=detectRBCLines(imgID, true);',
             f'saveAs("Tiff", {ij_string(output / "RBC_Annotated" / (rec["image"] + "_annotated.tif"))}); close();',
             'text=""+lastAngleDeg+"\\n"+lastQCString+"\\n";',
+            'if (USE_COUNT_PROFILES) text=text+"PROFILE:"+lastCountProfile+","+lastFirstPassCount+","+lastProbeCount+"\\n";',
+            'if (USE_EVIDENCE_RECOVERY) text=text+"RECOVERY:"+lastRecoveryMethod+","+lastFirstPassCount+"\\n";',
             'for (p=0;p<lastPeakCount;p++) text=text+lastPeakRows[p]+"\\n";',
             f'File.saveString(text, {ij_string(output / "detections" / (stem + ".txt"))});',
         ])
@@ -230,7 +239,14 @@ def import_detections(records, output):
     originals.mkdir(exist_ok=True)
     for n, rec in enumerate(records):
         lines = (output / 'detections' / f'{n}.txt').read_text().splitlines()
-        rec.update(angle=float(lines[0]), qc=lines[1], peaks=[float(x) for x in lines[2:]])
+        detections = lines[2:]
+        if detections and detections[0].startswith('PROFILE:'):
+            profile, first_pass, probe = detections.pop(0)[len('PROFILE:'):].split(',')
+            rec.update(count_profile=profile, first_pass_count=int(first_pass), permissive_peak_count=int(probe))
+        if detections and detections[0].startswith('RECOVERY:'):
+            method, first_pass = detections.pop(0)[len('RECOVERY:'):].split(',')
+            rec.update(recovery_method=method, first_pass_count=int(first_pass))
+        rec.update(angle=float(lines[0]), qc=lines[1], peaks=[float(x) for x in detections])
         rec['automatic_peaks'] = rec['peaks'].copy()
         annotation = output / 'RBC_Annotated' / (rec['image'] + '_annotated.tif')
         original = originals / annotation.name
@@ -344,6 +360,19 @@ def save_session(records, output):
             writer.writeheader()
             writer.writerows({k: 'N/A' if v is None else v for k,v in row.items()} for row in rows)
         temp.replace(path)
+    labels_path = output / 'RBC_Training_Labels.csv'
+    if labels_path.exists() or any(rec.get('training_reasons') for rec in records):
+        with labels_path.with_suffix('.tmp').open('w', newline='', encoding='utf-8') as handle:
+            writer = csv.writer(handle)
+            writer.writerow(['Image', 'Reviewed', 'Automatic Count', 'Current Count',
+                             'Count Difference', 'Lines Added', 'Lines Removed', *TRAINING_REASONS])
+            for rec in sorted(records, key=lambda r: natural_key(r['image'])):
+                added, removed = review_discrepancy(rec)
+                reasons = rec.get('training_reasons', [])
+                writer.writerow([rec['image'], rec['reviewed'], len(rec['automatic_peaks']),
+                                 len(rec['peaks']), added - removed, added, removed,
+                                 *(int(reason in reasons) for reason in TRAINING_REASONS)])
+        labels_path.with_suffix('.tmp').replace(labels_path)
     if all(rec['reviewed'] for rec in records):
         export_final_results(records, output)
     else:
@@ -351,16 +380,25 @@ def save_session(records, output):
             (output / name).unlink(missing_ok=True)
 
 
+TRAINING_REASONS = ('Missed edges', 'Super High Flux', "Bad image (not the algo's fault)",
+                    'Missed middle streaks', 'Added streaks (false positive)')
+
+
+def review_discrepancy(rec):
+    automatic, current = Counter(rec['automatic_peaks']), Counter(rec['peaks'])
+    return sum((current - automatic).values()), sum((automatic - current).values())
+
+
 def final_rows(records):
     rows = []
     for rec in sorted(records, key=lambda r: natural_key(r['image'])):
-        original, final = Counter(rec['automatic_peaks']), Counter(rec['peaks'])
+        added, removed = review_discrepancy(rec)
+        final_count = len(rec['peaks'])
         duration = finite_number(rec['meta'][0])
-        rows.append({'Image': rec['image'], 'Automatic Count': sum(original.values()),
-                     'Lines Added': sum((final-original).values()),
-                     'Lines Removed': sum((original-final).values()),
-                     'Final RBC Count': sum(final.values()), 'Frame Period (s)': duration,
-                     'Final Flux (RBCs/s)': sum(final.values())/duration if duration is not None and duration > 0 else None,
+        rows.append({'Image': rec['image'], 'Automatic Count': len(rec['automatic_peaks']),
+                     'Lines Added': added, 'Lines Removed': removed,
+                     'Final RBC Count': final_count, 'Frame Period (s)': duration,
+                     'Final Flux (RBCs/s)': final_count/duration if duration is not None and duration > 0 else None,
                      'Reviewed': rec['reviewed'], **speed_columns(rec)})
         rows[-1].update(acquisition_columns(rec))
         rows[-1]['Channel']=image_channel(rec['image'])
