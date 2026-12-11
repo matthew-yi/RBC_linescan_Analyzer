@@ -1,0 +1,250 @@
+"""Line-scanning PIV adapted from the supplied LSPIV_longscan_automate.m."""
+import csv
+import io
+import math
+import os
+import statistics
+import re
+import xml.etree.ElementTree as ET
+from dataclasses import dataclass
+from pathlib import Path
+
+from collect_linescans_updated import is_source_image
+from rbc_workflow import _write_workbook, natural_key
+from extract_linescan_periods_batch_v2 import children_named, first_child_named, local_name
+
+# Averaging span, starting-row stride, and lag in scan lines.
+PRESETS = {'Capillary': (100, 20, 5), 'Artery': (150, 20, 1), 'Custom': (100, 25, 2)}
+FRAME_NAME = re.compile(r'(.+)_Cycle(\d+)_Ch\d+_(\d+)\.ome\.tiff?$', re.I)
+
+
+@dataclass(frozen=True)
+class VelocityPoint:
+    start_row: int
+    velocity: float
+    r_squared: float
+    status: str
+    signed_velocity: float | None = None
+
+
+def calibration(image):
+    """Return the matching PrairieView frame's line period and X scale."""
+    match = FRAME_NAME.fullmatch(image.name)
+    candidates = [image.with_suffix('.xml')]
+    if match:
+        candidates = [image.with_name(match[1] + '.xml')]
+        if image.parent.name == 'collected_ome_tif':
+            candidates.append(image.parent.parent / 'collected_xml' / candidates[0].name)
+    xml = next((path for path in candidates if path.is_file()), None)
+    if xml is None:
+        return None, None
+    root = ET.parse(xml).getroot()
+    frames = [
+        frame for sequence in children_named(root, 'Sequence')
+        if not match or sequence.get('cycle', '').lstrip('0') == match[2].lstrip('0')
+        for frame in children_named(sequence, 'Frame')
+        if not match or frame.get('index', '').lstrip('0') == match[3].lstrip('0')
+    ]
+    if len(frames) != 1:
+        return None, None
+
+    def positive(value):
+        try:
+            number = float(value)
+        except (ValueError, TypeError):
+            return None
+        return number if math.isfinite(number) and number > 0 else None
+
+    period, scale = None, None
+    for element in (root, frames[0]):
+        shard = first_child_named(element, 'PVStateShard')
+        if shard is None:
+            continue
+        for value in children_named(shard, 'PVStateValue'):
+            if value.get('key') == 'scanLinePeriod':
+                period = positive(value.get('value')) or period
+            if value.get('key') == 'micronsPerPixel':
+                for axis in value:
+                    if local_name(axis.tag) == 'IndexedValue' and axis.get('index') == 'XAxis':
+                        scale = positive(axis.get('value')) or scale
+    return period, scale
+
+
+def load_scan(image):
+    """Read the full TIFF into memory so analysis does not reopen a network file."""
+    import numpy as np
+    from PIL import Image
+
+    if is_source_image(Path(image).name):
+        raise ValueError('Choose the matching OME-TIFF linescan. The ChSource TIFF is a reference image.')
+    with Image.open(io.BytesIO(Path(image).read_bytes())) as tif:
+        if tif.n_frames != 1 or tif.mode not in ('L', 'I', 'F', 'I;16', 'I;16L', 'I;16B'):
+            raise ValueError('Choose a single-page grayscale linescan TIFF with time running down the rows.')
+        return np.array(tif)
+
+
+def validate_settings(shape, settings):
+    first_column, last_column, span, stride, lag = settings
+    height, width = shape
+    if width < 5 or not 1 <= first_column < last_column <= width:
+        raise ValueError(f'Choose at least two columns within 1–{width} in an image at least five pixels wide.')
+    if min(span, stride, lag) < 1 or height - lag - span < stride:
+        raise ValueError('The scan needs at least lag + averaging span + stride rows, with positive settings.')
+
+
+def analyze(image, first_column, last_column, span, stride, lag, *, lines=None, diagnostics=None):
+    """Compute speed magnitude and optionally retain data for the MATLAB-style figures."""
+    import numpy as np
+    from scipy.optimize import least_squares
+
+    lines = np.array(load_scan(image) if lines is None else lines, dtype=float)
+    validate_settings(lines.shape, (first_column, last_column, span, stride, lag))
+    width = lines.shape[1]
+    if not np.isfinite(lines).all():
+        raise ValueError('The image contains nonfinite intensities.')
+
+    lines -= lines.mean(axis=0)
+    scene = np.fft.rfft(lines[:-lag], axis=1)
+    template = np.zeros_like(lines[lag:])
+    roi = slice(first_column - 1, last_column)
+    template[:, roi] = lines[lag:, roi]
+    test = np.fft.rfft(template, axis=1)
+    weight = np.sqrt(abs(scene)) * np.sqrt(abs(test))
+    cross = np.divide(scene * test.conj(), weight, out=np.zeros_like(scene), where=weight > 0)
+    correlation = np.fft.irfft(cross, n=width, axis=1)
+    x = np.arange(1, width + 1)
+    midpoint = (width + 1) // 2
+    max_shift = midpoint - 1
+    lower_center, upper_center = width / 2 - max_shift, width / 2 + max_shift
+    search = (x >= midpoint - max_shift) & (x <= midpoint + max_shift)
+    # Use MATLAB's fitted-center reference, including its half-pixel offset for odd widths.
+    zero_shift = width / 2 + 1
+
+    def fit_peak(profile):
+        peak = profile.max()
+        if peak <= 0 or np.ptp(profile) <= np.finfo(float).eps * peak:
+            return math.nan, math.nan
+        y = profile / peak
+        center = np.clip(x[np.argmax(np.where(search, y, 0))], lower_center, upper_center)
+
+        def residual(p):
+            amplitude, mean, sigma, baseline = p
+            return amplitude * np.exp(-((x - mean) / sigma) ** 2) + baseline - y
+
+        fit = least_squares(residual, [1, center, 10, .1],
+                            bounds=([0, lower_center, 1e-6, 0], [1e9, upper_center, 100, 1]))
+        if not fit.success or fit.x[0] <= np.finfo(float).eps:
+            return math.nan, math.nan
+        if diagnostics is not None:
+            diagnostics['peak'] = (x - zero_shift, y, residual(fit.x) + y)
+        return float((fit.x[1] - zero_shift) / lag), float(1 - np.sum(fit.fun**2) / np.sum((y - y.mean())**2))
+
+    # The MATLAB script starts at one-based stride and sums span + 1 rows.
+    rows = range(stride, len(correlation) - span + 1, stride)
+    fits = [fit_peak(np.fft.fftshift(correlation[row - 1:row + span].sum(axis=0))) for row in rows]
+    velocity = np.array([fit[0] for fit in fits])
+    bad = np.zeros(len(rows), dtype=bool)
+    window = int(500 / stride + .5)
+    if window >= 2:
+        for start in range(len(rows) - window):
+            segment = velocity[start:start + window]
+            finite = np.isfinite(segment)
+            if finite.sum() >= 2:
+                data = segment[finite]
+                bad[start:start + window] |= finite & (abs(segment - data.mean()) > 3 * data.std(ddof=1))
+    if diagnostics is not None:
+        diagnostics['correlation'] = np.fft.fftshift(correlation, axes=1)
+    return [
+        VelocityPoint(row, abs(value), quality, 'fit_failed' if not math.isfinite(value)
+                      else 'outlier' if flagged else 'accepted', value)
+        for row, (value, quality), flagged in zip(rows, fits, bad)
+    ]
+
+
+def export_csv(destination, image, points, settings, period, scale):
+    first, last, span, stride, lag = settings
+    with Path(destination).open('w', newline='', encoding='utf-8') as stream:
+        writer = csv.writer(stream)
+        writer.writerow(['scan_number', 'image', 'first_column', 'last_column', 'averaging_span_rows', 'stride_rows',
+                         'lag_rows', 'start_row', 'time_s', 'line_period_s', 'um_per_pixel',
+                         'velocity_px_per_line', 'velocity_mm_per_s', 'r_squared', 'status', 'correlation_sign'])
+        for point in points:
+            valid = math.isfinite(point.velocity)
+            signed = point.signed_velocity if point.signed_velocity is not None else point.velocity
+            sign = ('negative' if signed < 0 else 'positive' if signed > 0 else 'zero') if valid else ''
+            writer.writerow([scan_number(image), image.name, first, last, span, stride, lag, point.start_row,
+                             (point.start_row - 1) * period if period else '', period, scale,
+                             point.velocity if valid else '',
+                             point.velocity * scale / period / 1000 if valid and scale and period else '',
+                             point.r_squared if valid else '', point.status, sign])
+
+
+def scan_number(image):
+    """Preserve the numbered acquisition folder, including leading zeros."""
+    if image.parent.name.isdecimal():
+        return image.parent.name
+    match = re.match(r'(\d+)_LineScan-', image.name, re.I)
+    return match[1] if match else None
+
+
+def results_parent(scans, selected_folder):
+    """Place results beside the common Line scans folder when one can be identified."""
+    collection_folders = set()
+    for path in scans:
+        collection = next((folder for folder in path.parents
+                           if folder.name.casefold() in ('line scans', 'linescans')), None)
+        if collection is not None:
+            collection_folders.add(collection)
+    if len(collection_folders) == 1:
+        return collection_folders.pop().parent
+    return selected_folder
+
+
+def discover_scans(folder):
+    """Find PrairieView OME-TIFFs or grayscale TIFF candidates in numbered folders."""
+    def raise_read_error(error):
+        raise error
+
+    candidates = []
+    for directory, subdirs, names in os.walk(folder, onerror=raise_read_error):
+        subdirs[:] = [name for name in subdirs
+                      if name.lower() != 'references' and not name.startswith('LSPIV Results ')]
+        parent = Path(directory)
+        tiffs = [parent / name for name in names
+                 if Path(name).suffix.lower() in ('.tif', '.tiff') and not is_source_image(name)]
+        ome = [path for path in tiffs if FRAME_NAME.fullmatch(path.name)]
+        candidates.extend(ome or [path for path in tiffs if scan_number(path) or parent == folder])
+    return sorted(candidates, key=lambda path: (
+        int(scan_number(path)) if scan_number(path) else math.inf,
+        natural_key(str(path.relative_to(folder)))))
+
+
+def summarize(points):
+    accepted = [point.signed_velocity if point.signed_velocity is not None else point.velocity
+                for point in points if point.status == 'accepted']
+    if not accepted:
+        return None, None, None, 'No accepted estimates'
+    mean = abs(statistics.mean(accepted))
+    sd = statistics.stdev(accepted) if len(accepted) > 1 else 0.0
+    ratio = sd / mean if mean else None
+    flag = 'SD > 20% of mean' if sd > .2 * mean else 'OK'
+    return mean, sd, ratio, flag
+
+
+HEADERS = ['Scan number', 'Image', 'Source path', 'Mean speed (px/line)', 'SD (px/line)',
+           'Mean speed (mm/s)', 'SD (mm/s)', 'SD / mean (%)', 'Quality flag',
+           'Accepted estimates', 'Total estimates']
+
+
+def export_summary(output, rows):
+    _write_workbook(output / 'lineScanData.xlsx', [('LSPIV Summary', [HEADERS, *rows], 1)])
+
+
+def summary_row(image, points, period, scale):
+    mean, sd, ratio, flag = summarize(points)
+    factor = scale / period / 1000 if scale and period else None
+    return [scan_number(image), image.name, str(image), mean, sd,
+            mean * factor if mean is not None and factor else None,
+            sd * factor if sd is not None and factor else None,
+            ratio * 100 if ratio is not None else None, flag,
+            sum(point.status == 'accepted' for point in points), len(points)]

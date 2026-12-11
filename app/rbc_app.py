@@ -983,6 +983,7 @@ class App:
         self.run_button.pack(side='left')
         self.resume_button = ttk.Button(actions, text='Resume saved review…', command=self.resume)
         self.resume_button.pack(side='left', padx=10)
+        ttk.Button(actions, text='LSPIV Velocity…', command=self.open_lspiv).pack(side='left', padx=(0, 8))
         self.status = tk.StringVar(value='Choose the original folder containing the numbered scans. Collection runs automatically.')
         self.surface(root, label=True, textvariable=self.status, padding=10, wraplength=1050).pack(fill='x')
         self.progress_text = tk.StringVar(value='Ready')
@@ -1008,6 +1009,15 @@ class App:
         self.editor_seattle.on_draw = self.paint_surfaces
         root.protocol('WM_DELETE_WINDOW', self.close)
         root.after(150, self.poll)
+
+    def open_lspiv(self):
+        from lspiv_window import LspivWindow
+
+        window = getattr(self, 'lspiv_window', None)
+        if window is not None and window.winfo_exists():
+            window.lift()
+            return
+        self.lspiv_window = LspivWindow(self.root, self.source.get() or None)
 
     def surface(self,parent,**kwargs):
         widget=OceanSurface(parent,**kwargs)

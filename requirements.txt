@@ -1,1 +1,3 @@
 Pillow>=10.0
+NumPy>=1.23
+SciPy>=1.9

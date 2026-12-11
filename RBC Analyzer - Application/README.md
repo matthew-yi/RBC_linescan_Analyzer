@@ -20,6 +20,18 @@ d. Appearance - Fun themes. Doesn’t affect analysis
 
 **Evidence-guided recovery** is the default detector for new runs. Choose **Legacy (v16)** in the Detector menu to reproduce the previous Standard detector for comparisons.
 
+## LSPIV longscan velocity
+
+Open **LSPIV Velocity…** and choose **Open scan folder…** for multiple scans or **Open TIFF…** for one scan. Select the vessel columns and choose **Capillary**, **Artery**, or **Custom** for each scan. **Previous** and **Next** remember each scan’s settings so you can review or change them before running.
+
+Click **Analyze** to save the current selection and process the saved scans as a batch. If scans still need a selection, choose **No** to continue reviewing or **Yes** to skip them for this run.
+
+The app automatically creates a new date-and-time-stamped folder such as `LSPIV Results 2026-12-10 14-35-09` beside the dataset’s `Line scans` folder. If that folder cannot be identified uniquely, the app saves inside the selected folder (or beside the TIFF for a single-file selection) and shows its path under the controls. It updates `lineScanData.xlsx` after each scan and exports a velocity CSV and two PNGs per scan. The PNGs include the Gaussian fit, raw data, cross-correlation, and velocity trace. Scan numbers come from the acquisition folders. When you select a mounted network folder, the app saves the results there.
+
+The fit uses the supplied MATLAB script’s peak indexing and displacement formula. The app shows individual speeds as magnitudes and records the correlation sign separately in the CSV. The reported mean is the magnitude of the signed mean, and the sample SD uses the signed estimates. Red estimates are MATLAB-style moving-window outliers and are excluded from both statistics. The workbook flags scans whose SD exceeds 20% of their mean. Matching PrairieView scan line timing and X scale also provide seconds and mm/s.
+
+This Python adaptation uses the phase-weighted cross-correlation and Gaussian fit from the supplied `LSPIV_longscan_automate.m` and Kim et al.'s *Line-Scanning Particle Image Velocimetry*. Install dependencies with First Time Setup.
+
 ## Review and Correct Scans
 The red lines mark the RBC streaks the algorithm counted. Check the entire image from top to bottom. Each RBC  
 streak should have one red line.  
