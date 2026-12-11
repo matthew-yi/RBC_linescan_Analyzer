@@ -5,7 +5,7 @@ from PIL import Image, ImageDraw, ImageFont
 from lspiv import summarize
 
 
-def export_figures(output, stem, lines, columns, points, diagnostics):
+def export_figures(output, stem, lines, columns, points, diagnostics, *, pulse_rows=None):
     font = ImageFont.load_default(size=16)
     title_font = ImageFont.load_default(size=21)
     width = 1200
@@ -56,6 +56,8 @@ def export_figures(output, stem, lines, columns, points, diagnostics):
                 for xx, yy in coordinates:
                     if style == 'outlier':
                         draw.ellipse((xx - 4, yy - 4, xx + 4, yy + 4), outline=color, width=2)
+                    elif style == 'pulse':
+                        draw.polygon([(xx, yy - 5), (xx + 5, yy), (xx, yy + 5), (xx - 5, yy)], fill=color)
                     else:
                         draw.ellipse((xx - 2, yy - 2, xx + 2, yy + 2), fill=color)
 
@@ -72,6 +74,11 @@ def export_figures(output, stem, lines, columns, points, diagnostics):
     accepted = [p.velocity if p.status == 'accepted' else np.nan for p in points]
     outliers = [p.velocity if p.status == 'outlier' else np.nan for p in points]
     traces = [(accepted, '#0072bd', 'dot'), (outliers, '#d62728', 'outlier')]
+    horizontal = 'Starting scan row'
+    if pulse_rows:
+        pulses = [p.velocity if p.start_row in pulse_rows else np.nan for p in points]
+        traces.append((pulses, '#168353', 'pulse'))
+        horizontal += '  •  Green diamonds: pulse peaks'
     mean, _, _, _ = summarize(points)
     mean_label = f'  •  Mean {mean:.4g}' if mean is not None else ''
     image, draw = figure(stem, 455)
@@ -82,7 +89,7 @@ def export_figures(output, stem, lines, columns, points, diagnostics):
         plot(draw, peak_box, x, [(profile, '#0072bd', 'line'), (fit, '#d95319', 'line')])
     else:
         draw.text((90, 92), 'No successful fit', fill='#262626', font=font)
-    panel(draw, trace_box, 'Speed magnitude (pixels/line)' + mean_label, 'Starting scan row')
+    panel(draw, trace_box, 'Speed magnitude (pixels/line)' + mean_label, horizontal)
     plot(draw, trace_box, rows, traces, mean)
     image.save(output / f'{stem} Figure 1.png')
 
@@ -95,6 +102,6 @@ def export_figures(output, stem, lines, columns, points, diagnostics):
     ):
         heatmap(image, box, values)
         panel(draw, box, heading, f'Scan rows 1–{values.shape[1]}')
-    panel(draw, speed_box, 'Fitted speed magnitude (pixels/line)' + mean_label, 'Starting scan row')
+    panel(draw, speed_box, 'Fitted speed magnitude (pixels/line)' + mean_label, horizontal)
     plot(draw, speed_box, rows, traces, mean)
     image.save(output / f'{stem} Figure 2.png')

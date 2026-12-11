@@ -13,7 +13,7 @@ from PIL import Image, ImageOps, ImageTk
 from lspiv_figures import export_figures
 
 from lspiv import (
-    PRESETS, analyze, calibration, discover_scans, export_csv, export_summary,
+    PRESETS, analyze, calibration, discover_scans, estimate_pulse, export_csv, export_summary,
     load_scan, results_parent, scan_number, summarize, summary_row, validate_settings,
 )
 
@@ -33,6 +33,7 @@ class LspivWindow(tk.Toplevel):
         self.selections = {}
         self.results = {}
         self.points = []
+        self.pulse_rows = frozenset()
         self.events = queue.Queue()
         self.poll_id = None
         self.period = self.scale = None
@@ -220,15 +221,21 @@ class LspivWindow(tk.Toplevel):
 
     def show_scan_status(self):
         self.points = []
+        self.pulse_rows = frozenset()
         status = f'{len(self.selections)}/{len(self.scans)} scan selections saved.'
         result = self.results.get(self.scan_index)
         if result is not None:
-            settings, points, row, period, scale = result
+            settings, points, row, period, scale, pulse = result
             if self.selections.get(self.scan_index) == settings:
                 self.points, self.period, self.scale = points, period, scale
                 mean, sd, unit = (*row[5:7], 'mm/s') if row[5] is not None else (*row[3:5], 'px/line')
                 summary = f'Mean {mean:.4g} {unit} · SD {sd:.4g} {unit} · {row[8]}' if mean is not None else row[8]
                 status += f' {summary} · {row[9]}/{row[10]} accepted.'
+                self.pulse_rows = pulse.peak_rows or frozenset()
+                if pulse.bpm is not None:
+                    status += f' Pulse {pulse.bpm:.0f} bpm · {len(self.pulse_rows)} peaks.'
+                if pulse.qc != 'OK':
+                    status += f' Pulse {pulse.qc}.'
         self.status.set(status)
         self.draw_plot()
 
@@ -318,18 +325,19 @@ class LspivWindow(tk.Toplevel):
                     _, settings = selection
                     diagnostics = {}
                     points = analyze(image, *settings, lines=lines, diagnostics=diagnostics)
-                    row = summary_row(image, points, period, scale)
+                    pulse = estimate_pulse(points, period)
+                    row = summary_row(image, points, period, scale, pulse=pulse)
                     stem = f'{index + 1:03d}_{image.stem}'
                     if number:
                         stem = f'Scan {number}_{stem}'
-                    export_figures(output, stem, lines, settings[:2], points, diagnostics)
-                    export_csv(output / f'{stem}_velocity.csv', image, points, settings, period, scale)
+                    export_figures(output, stem, lines, settings[:2], points, diagnostics, pulse_rows=pulse.peak_rows)
+                    export_csv(output / f'{stem}_velocity.csv', image, points, settings, period, scale, pulse=pulse)
                     export_summary(output, [*rows, row])
                 except (OSError, ValueError, RuntimeError) as exc:
                     failures.append(f'{image.name}: {exc}')
                     continue
                 rows.append(row)
-                results[index] = selection, points, row, period, scale
+                results[index] = selection, points, row, period, scale, pulse
             return output, results, failures
 
         def show(result):
@@ -436,5 +444,7 @@ class LspivWindow(tk.Toplevel):
             y = bottom - (point.velocity * factor - low) / (high - low) * (bottom - top)
             if point.status == 'outlier':
                 self.plot.create_oval(x - 4, y - 4, x + 4, y + 4, outline='#d62728', width=2)
+            elif point.start_row in self.pulse_rows:
+                self.plot.create_polygon(x, y - 5, x + 5, y, x, y + 5, x - 5, y, fill='#168353')
             else:
                 self.plot.create_oval(x - 2, y - 2, x + 2, y + 2, fill='#0072bd', outline='')

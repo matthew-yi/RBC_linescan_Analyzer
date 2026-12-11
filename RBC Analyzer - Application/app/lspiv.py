@@ -161,13 +161,15 @@ def analyze(image, first_column, last_column, span, stride, lag, *, lines=None, 
     ]
 
 
-def export_csv(destination, image, points, settings, period, scale):
+def export_csv(destination, image, points, settings, period, scale, *, pulse=None):
     first, last, span, stride, lag = settings
+    if pulse is None:
+        pulse = estimate_pulse(points, period)
     with Path(destination).open('w', newline='', encoding='utf-8') as stream:
         writer = csv.writer(stream)
         writer.writerow(['scan_number', 'image', 'first_column', 'last_column', 'averaging_span_rows', 'stride_rows',
                          'lag_rows', 'start_row', 'time_s', 'line_period_s', 'um_per_pixel',
-                         'velocity_px_per_line', 'velocity_mm_per_s', 'r_squared', 'status', 'correlation_sign'])
+                         'velocity_px_per_line', 'velocity_mm_per_s', 'r_squared', 'status', 'correlation_sign', 'pulse_peak'])
         for point in points:
             valid = math.isfinite(point.velocity)
             signed = point.signed_velocity if point.signed_velocity is not None else point.velocity
@@ -176,7 +178,8 @@ def export_csv(destination, image, points, settings, period, scale):
                              (point.start_row - 1) * period if period else '', period, scale,
                              point.velocity if valid else '',
                              point.velocity * scale / period / 1000 if valid and scale and period else '',
-                             point.r_squared if valid else '', point.status, sign])
+                             point.r_squared if valid else '', point.status, sign,
+                             '' if pulse.peak_rows is None else int(point.start_row in pulse.peak_rows)])
 
 
 def scan_number(image):
@@ -231,20 +234,85 @@ def summarize(points):
     return mean, sd, ratio, flag
 
 
+@dataclass(frozen=True)
+class PulseEstimate:
+    peak_rows: frozenset[int] | None
+    bpm: float | None
+    qc: str
+
+
+def estimate_pulse(points, line_period):
+    """Estimate rate from regularly spaced peaks in accepted speed estimates."""
+    if not line_period or not math.isfinite(line_period) or line_period <= 0:
+        return PulseEstimate(None, None, 'REVIEW: Missing scan line timing')
+    if len(points) < 4:
+        return PulseEstimate(None, None, 'REVIEW: Too few velocity estimates')
+
+    import numpy as np
+    from scipy.ndimage import gaussian_filter1d
+    from scipy.signal import find_peaks
+
+    rows = np.array([point.start_row for point in points])
+    step = np.diff(rows)
+    dt = step[0] * line_period
+    if dt <= 0 or dt > .02 or np.any(step != step[0]):
+        return PulseEstimate(None, None, 'REVIEW: Insufficient or uneven time sampling')
+
+    values = np.array([point.velocity if point.status == 'accepted' else np.nan for point in points])
+    valid = np.flatnonzero(np.isfinite(values))
+    if len(valid) < 4:
+        return PulseEstimate(None, None, 'REVIEW: Too few accepted estimates')
+
+    # Split at longer gaps and interpolate only one or two rejected points.
+    breaks = np.flatnonzero(np.diff(valid) > 3) + 1
+    groups = np.split(valid, breaks)
+    peak_rows = set()
+    intervals = []
+    for group in groups:
+        if len(group) < 4:
+            continue
+        indices = np.arange(group[0], group[-1] + 1)
+        signal = gaussian_filter1d(np.interp(indices, group, values[group]), sigma=.008 / dt)
+        low, high = np.percentile(signal, (10, 90))
+        if high <= low or high - low <= 1e-9 * max(abs(high), 1.0):
+            continue
+        peaks, _ = find_peaks(signal, prominence=.25 * (high - low), distance=math.ceil(.06 / dt))
+        observed = indices[peaks]
+        observed = observed[np.isfinite(values[observed])]
+        peak_rows.update(rows[observed].tolist())
+        intervals.extend(np.diff(observed) * dt)
+
+    peaks = frozenset(peak_rows)
+    if len(intervals) < 3:
+        return PulseEstimate(peaks, None, 'REVIEW: Fewer than three peak intervals')
+    interval = float(np.median(intervals))
+    bpm = 60 / interval
+    if any(abs(gap - interval) > .2 * interval for gap in intervals):
+        return PulseEstimate(peaks, bpm, 'REVIEW: Inconsistent peak spacing')
+    if interval > .30:
+        return PulseEstimate(peaks, bpm, 'REVIEW: Slow peak spacing')
+    if len(breaks) or len(valid) < .8 * len(points):
+        return PulseEstimate(peaks, bpm, 'REVIEW: Gaps in velocity trace')
+    return PulseEstimate(peaks, bpm, 'OK')
+
+
 HEADERS = ['Scan number', 'Image', 'Source path', 'Mean speed (px/line)', 'SD (px/line)',
            'Mean speed (mm/s)', 'SD (mm/s)', 'SD / mean (%)', 'Quality flag',
-           'Accepted estimates', 'Total estimates']
+           'Accepted estimates', 'Total estimates', 'Detected pulse peaks', 'Estimated heart rate (bpm)', 'Pulse QC']
 
 
 def export_summary(output, rows):
     _write_workbook(output / 'lineScanData.xlsx', [('LSPIV Summary', [HEADERS, *rows], 1)])
 
 
-def summary_row(image, points, period, scale):
+def summary_row(image, points, period, scale, *, pulse=None):
+    if pulse is None:
+        pulse = estimate_pulse(points, period)
     mean, sd, ratio, flag = summarize(points)
     factor = scale / period / 1000 if scale and period else None
     return [scan_number(image), image.name, str(image), mean, sd,
             mean * factor if mean is not None and factor else None,
             sd * factor if sd is not None and factor else None,
             ratio * 100 if ratio is not None else None, flag,
-            sum(point.status == 'accepted' for point in points), len(points)]
+            sum(point.status == 'accepted' for point in points), len(points),
+            len(pulse.peak_rows) if pulse.peak_rows is not None else None, pulse.bpm, pulse.qc]

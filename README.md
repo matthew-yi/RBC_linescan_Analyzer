@@ -30,6 +30,8 @@ The app automatically creates a new date-and-time-stamped folder such as `LSPIV 
 
 The fit uses the supplied MATLAB script’s peak indexing and displacement formula. The app shows individual speeds as magnitudes and records the correlation sign separately in the CSV. The reported mean is the magnitude of the signed mean, and the sample SD uses the signed estimates. Red estimates are MATLAB-style moving-window outliers and are excluded from both statistics. The workbook flags scans whose SD exceeds 20% of their mean. Matching PrairieView scan line timing and X scale also provide seconds and mm/s.
 
+The workbook also records detected pulse peaks, heart rate estimated from their median spacing, and a separate pulse QC flag. The CSV and velocity plots mark each candidate peak. The app estimates pulse rate from a time-calibrated speed trace with at least three peak intervals. It flags intervals that differ from the median by more than 20%, candidate rhythms slower than 200 bpm, and traces with gaps or insufficient data. Peak detection uses light smoothing and a minimum separation of 60 ms.
+
 This Python adaptation uses the phase-weighted cross-correlation and Gaussian fit from the supplied `LSPIV_longscan_automate.m` and Kim et al.'s *Line-Scanning Particle Image Velocimetry*. Install dependencies with First Time Setup.
 
 ## Review and Correct Scans
