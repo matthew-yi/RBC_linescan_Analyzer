@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from collect_linescans_updated import is_source_image
-from rbc_workflow import _write_workbook, natural_key
+from rbc_workflow import _write_workbook, natural_key, unique_scan_number
 from extract_linescan_periods_batch_v2 import children_named, first_child_named, local_name
 
 # Averaging span, starting-row stride, and lag in scan lines.
@@ -29,6 +29,11 @@ class VelocityPoint:
 
 def calibration(image):
     """Return the matching PrairieView frame's line period and X scale."""
+    return scan_metadata(image)[:2]
+
+
+def scan_metadata(image):
+    """Return line period, X scale, and total frame duration from PrairieView."""
     match = FRAME_NAME.fullmatch(image.name)
     candidates = [image.with_suffix('.xml')]
     if match:
@@ -37,7 +42,7 @@ def calibration(image):
             candidates.append(image.parent.parent / 'collected_xml' / candidates[0].name)
     xml = next((path for path in candidates if path.is_file()), None)
     if xml is None:
-        return None, None
+        return None, None, None
     root = ET.parse(xml).getroot()
     frames = [
         frame for sequence in children_named(root, 'Sequence')
@@ -46,7 +51,7 @@ def calibration(image):
         if not match or frame.get('index', '').lstrip('0') == match[3].lstrip('0')
     ]
     if len(frames) != 1:
-        return None, None
+        return None, None, None
 
     def positive(value):
         try:
@@ -55,7 +60,7 @@ def calibration(image):
             return None
         return number if math.isfinite(number) and number > 0 else None
 
-    period, scale = None, None
+    period, scale, duration = None, None, None
     for element in (root, frames[0]):
         shard = first_child_named(element, 'PVStateShard')
         if shard is None:
@@ -63,11 +68,13 @@ def calibration(image):
         for value in children_named(shard, 'PVStateValue'):
             if value.get('key') == 'scanLinePeriod':
                 period = positive(value.get('value')) or period
+            if value.get('key') == 'framePeriod':
+                duration = positive(value.get('value')) or duration
             if value.get('key') == 'micronsPerPixel':
                 for axis in value:
                     if local_name(axis.tag) == 'IndexedValue' and axis.get('index') == 'XAxis':
                         scale = positive(axis.get('value')) or scale
-    return period, scale
+    return period, scale, duration
 
 
 def load_scan(image):
@@ -161,15 +168,24 @@ def analyze(image, first_column, last_column, span, stride, lag, *, lines=None, 
     ]
 
 
+def velocity_conversion_factor(line_period, microns_per_pixel):
+    """Convert pixels per scan line to mm/s with PrairieView calibration."""
+    if not line_period or not microns_per_pixel:
+        return None
+    return microns_per_pixel / line_period / 1000
+
+
 def export_csv(destination, image, points, settings, period, scale, *, pulse=None):
     first, last, span, stride, lag = settings
+    factor = velocity_conversion_factor(period, scale)
     if pulse is None:
         pulse = estimate_pulse(points, period)
     with Path(destination).open('w', newline='', encoding='utf-8') as stream:
         writer = csv.writer(stream)
         writer.writerow(['scan_number', 'image', 'first_column', 'last_column', 'averaging_span_rows', 'stride_rows',
                          'lag_rows', 'start_row', 'time_s', 'line_period_s', 'um_per_pixel',
-                         'velocity_px_per_line', 'velocity_mm_per_s', 'r_squared', 'status', 'correlation_sign', 'pulse_peak'])
+                         'velocity_px_per_line', 'velocity_mm_per_s', 'r_squared', 'status', 'correlation_sign', 'pulse_peak', 'px_per_um',
+                         'velocity_conversion_multiplier'])
         for point in points:
             valid = math.isfinite(point.velocity)
             signed = point.signed_velocity if point.signed_velocity is not None else point.velocity
@@ -177,9 +193,10 @@ def export_csv(destination, image, points, settings, period, scale, *, pulse=Non
             writer.writerow([scan_number(image), image.name, first, last, span, stride, lag, point.start_row,
                              (point.start_row - 1) * period if period else '', period, scale,
                              point.velocity if valid else '',
-                             point.velocity * scale / period / 1000 if valid and scale and period else '',
+                             point.velocity * factor if valid and factor is not None else '',
                              point.r_squared if valid else '', point.status, sign,
-                             '' if pulse.peak_rows is None else int(point.start_row in pulse.peak_rows)])
+                             '' if pulse.peak_rows is None else int(point.start_row in pulse.peak_rows),
+                             1 / scale if scale else '', scale])
 
 
 def scan_number(image):
@@ -282,37 +299,81 @@ def estimate_pulse(points, line_period):
         peak_rows.update(rows[observed].tolist())
         intervals.extend(np.diff(observed) * dt)
 
-    peaks = frozenset(peak_rows)
+    return assess_pulse(frozenset(peak_rows), intervals,
+                        bool(len(breaks)) or len(valid) < .8 * len(points))
+
+
+def assess_pulse(peaks, intervals, incomplete):
     if len(intervals) < 3:
         return PulseEstimate(peaks, None, 'REVIEW: Fewer than three peak intervals')
-    interval = float(np.median(intervals))
+    interval = float(statistics.median(intervals))
     bpm = 60 / interval
-    if any(abs(gap - interval) > .2 * interval for gap in intervals):
+    if interval < .06 - 1e-9 or any(abs(gap - interval) > .2 * interval for gap in intervals):
         return PulseEstimate(peaks, bpm, 'REVIEW: Inconsistent peak spacing')
     if interval > .30:
         return PulseEstimate(peaks, bpm, 'REVIEW: Slow peak spacing')
-    if len(breaks) or len(valid) < .8 * len(points):
+    if incomplete:
         return PulseEstimate(peaks, bpm, 'REVIEW: Gaps in velocity trace')
     return PulseEstimate(peaks, bpm, 'OK')
 
 
-HEADERS = ['Scan number', 'Image', 'Source path', 'Mean speed (px/line)', 'SD (px/line)',
-           'Mean speed (mm/s)', 'SD (mm/s)', 'SD / mean (%)', 'Quality flag',
-           'Accepted estimates', 'Total estimates', 'Detected pulse peaks', 'Estimated heart rate (bpm)', 'Pulse QC']
+def review_pulse(points, peak_rows, line_period):
+    """Update count, interval-based rate, and QC from manually selected points."""
+    peaks = frozenset(peak_rows)
+    if not line_period or not math.isfinite(line_period) or line_period <= 0:
+        return PulseEstimate(peaks, None, 'REVIEW: Missing scan line timing')
+    accepted = [(i, point.start_row) for i, point in enumerate(points)
+                if point.status == 'accepted' and math.isfinite(point.velocity)]
+    intervals = []
+    previous = peak = None
+    incomplete = len(accepted) < .8 * len(points)
+    for index, row in accepted:
+        if previous is not None and index - previous > 3:
+            incomplete = True
+            peak = None
+        previous = index
+        if row in peaks:
+            if peak is not None:
+                intervals.append((row - peak) * line_period)
+            peak = row
+    return assess_pulse(peaks, intervals, incomplete)
+
+
+def beats_per_second(pulse, duration):
+    if pulse.peak_rows is None or duration is None or not math.isfinite(duration) or duration <= 0:
+        return None
+    return len(pulse.peak_rows) / duration
+
+
+HEADERS = ['Linescan #', 'Linescan Name', 'Unique Identifier',
+           'Velocity (pixels/scan)', 'Standard Deviation (pixels/scan)',
+           'Pixel-to-Micron Ratio (px/µm)', 'Velocity (mm/s)', 'Standard Deviation (mm/s)',
+           'SD Over 20% of Mean?', 'Heartbeats Detected', 'Heartbeats per Second']
 
 
 def export_summary(output, rows):
-    _write_workbook(output / 'lineScanData.xlsx', [('LSPIV Summary', [HEADERS, *rows], 1)])
+    table = [HEADERS]
+    for row in rows:
+        scan, image, _, mean_px, sd_px, mean_mm, sd_mm, _, flag = row[:9]
+        identifier = unique_scan_number(image)
+        if identifier is None:
+            prefix = re.match(r'(\d+)_', image)
+            identifier = prefix[1] if prefix else None
+        sd_flag = None if mean_px is None or sd_px is None else ('Yes' if flag == 'SD > 20% of mean' else 'No')
+        table.append([scan, image, identifier, mean_px, sd_px, row[17], mean_mm, sd_mm,
+                      sd_flag, row[11], row[15]])
+    _write_workbook(output / 'lineScanData.xlsx', [('LSPIV Summary', table, 1)])
 
 
-def summary_row(image, points, period, scale, *, pulse=None):
+def summary_row(image, points, period, scale, *, pulse=None, duration=None):
     if pulse is None:
         pulse = estimate_pulse(points, period)
     mean, sd, ratio, flag = summarize(points)
-    factor = scale / period / 1000 if scale and period else None
+    factor = velocity_conversion_factor(period, scale)
     return [scan_number(image), image.name, str(image), mean, sd,
             mean * factor if mean is not None and factor else None,
             sd * factor if sd is not None and factor else None,
             ratio * 100 if ratio is not None else None, flag,
             sum(point.status == 'accepted' for point in points), len(points),
-            len(pulse.peak_rows) if pulse.peak_rows is not None else None, pulse.bpm, pulse.qc]
+            len(pulse.peak_rows) if pulse.peak_rows is not None else None, pulse.bpm, pulse.qc,
+            duration, beats_per_second(pulse, duration), period, 1 / scale if scale else None]

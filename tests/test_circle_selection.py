@@ -37,7 +37,7 @@ class SelectionTests(unittest.TestCase):
         click=SimpleNamespace(x=20,y=40)
         app=self.app('circle');app.edit(click,True)
         self.assertEqual(app.records[0]['peaks'],[100])
-        self.assertEqual(app.undo,[[50,100]])
+        self.assertEqual(len(app.undo), 1)
         self.assertFalse(app.records[0]['reviewed'])
         app.undo_edit()
         self.assertEqual(app.records[0]['peaks'],[50,100])
@@ -84,7 +84,7 @@ class SelectionTests(unittest.TestCase):
         app.records[0]['peaks']=[50,60,70,100]
         app.edit(SimpleNamespace(x=20,y=40),True)
         self.assertEqual(app.records[0]['peaks'],[100])
-        self.assertEqual(app.undo,[[50,60,70,100]])
+        self.assertEqual(len(app.undo), 1)
         app.undo_edit()
         self.assertEqual(app.records[0]['peaks'],[50,60,70,100])
 

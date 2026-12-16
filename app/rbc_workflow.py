@@ -212,6 +212,14 @@ def build_macro(records, output: Path, fallback: float, indices=None, completion
         commands.extend([
             f'open({ij_string(image)});',
             'if (nSlices>1) exit("Multi-plane TIFF detected. Split into individual 2D linescans before analysis.");',
+        ])
+        if 'analysis_columns' in rec:
+            first, last = rec['analysis_columns']
+            commands.extend([
+                f'if (getWidth()<{last}) exit("Column selection exceeds image width.");',
+                f'makeRectangle({first - 1}, 0, {last - first + 1}, getHeight()); run("Crop"); run("Select None");',
+            ])
+        commands.extend([
             'imgID=getImageID();',
             'run("Duplicate...", "title=_preview_"); run("8-bit");',
             f'saveAs("PNG", {ij_string(output / "previews" / (stem + ".png"))}); close();',
@@ -313,7 +321,8 @@ def speed_measurement(rec):
             velocity=None
     qc=('N/A: '+'; '.join(invalid)) if invalid else ('REVIEW: '+'; '.join(warnings)) if warnings else 'OK (basic checks)'
     return {'mm_s':velocity,'um_s':velocity*1000 if velocity is not None else None,
-            'angle':angle,'scale':scale,'line_period':period,'qc':qc,'method':SPEED_METHOD}
+            'angle':angle,'scale':scale,'line_period':period,'qc':qc,
+            'method':SPEED_METHOD.replace('whole-image', 'selected-column') if 'analysis_columns' in rec else SPEED_METHOD}
 
 
 def speed_columns(rec):
@@ -389,8 +398,14 @@ def review_discrepancy(rec):
     return sum((current - automatic).values()), sum((automatic - current).values())
 
 
+def review_flags(record):
+    return {'Manual Count': 'Yes' if record.get('manual_count') else 'No',
+            'Favorite': 'Yes' if record.get('favorite') else 'No'}
+
+
 def final_rows(records):
     rows = []
+    has_selections = any('analysis_columns' in rec for rec in records)
     for rec in sorted(records, key=lambda r: natural_key(r['image'])):
         added, removed = review_discrepancy(rec)
         final_count = len(rec['peaks'])
@@ -404,6 +419,10 @@ def final_rows(records):
         rows[-1]['Channel']=image_channel(rec['image'])
         rows[-1]['Lineal Density (RBCs/mm)']=lineal_density(rows[-1]['Final Flux (RBCs/s)'],rows[-1]['Apparent RBC Speed (mm/s)'])
         rows[-1]['Unique #']=unique_scan_number(rec['image'])
+        rows[-1].update(review_flags(rec))
+        if has_selections:
+            first, last = rec.get('analysis_columns', (None, None))
+            rows[-1].update({'Analysis first column': first, 'Analysis last column': last})
     return rows
 
 
@@ -424,8 +443,12 @@ def export_final_results(records, output):
     headers = ['Image', 'Line scan #', 'Unique #', 'pixels/line', 'line scan period (s)',
                'total time (s)', '# of RBCs', '# RBCs/s',
                'Apparent RBC speed (mm/s)', 'Angle (deg)', 'Scale (um/px)', 'Speed QC',
-               'Lineal density (RBCs/mm)', 'Acquisition Date', 'Acquisition Time', 'Channel']
+               'Lineal density (RBCs/mm)', 'Acquisition Date', 'Acquisition Time', 'Channel',
+               'Manual Count', 'Favorite']
     table = [[], headers]
+    has_selections = 'Analysis first column' in rows[0]
+    if has_selections:
+        headers.extend(['Analysis first column', 'Analysis last column'])
     preview_indices = {id(rec): i for i, rec in enumerate(records)}
     for index, rec in enumerate(ordered, 1):
         match = re.search(r'(?:^|_)(\d+)_LineScan-', rec['image'])
@@ -447,7 +470,22 @@ def export_final_results(records, output):
         density_cell=('formula',f'H{number}/I{number}',density) if density is not None else None
         table.append([rec['image'], scan, unique_scan_number(rec['image']), width, line_period if line_period is not None and line_period > 0 else None,
                       duration if duration is not None and duration > 0 else None, count, flux, speed_cell,
-                      speed['angle'],speed['scale'] if speed['scale'] is not None and speed['scale']>0 else None,speed['qc'],density_cell, *acquisition_columns(rec).values(), image_channel(rec['image'])])
+                      speed['angle'],speed['scale'] if speed['scale'] is not None and speed['scale']>0 else None,speed['qc'],density_cell, *acquisition_columns(rec).values(), image_channel(rec['image']),
+                      *review_flags(rec).values()])
+        if has_selections:
+            table[-1].extend(rec.get('analysis_columns', (None, None)))
+    favorites = [[], headers]
+    highlighted = {
+        'Results': {index + 3 for index, rec in enumerate(ordered) if rec.get('manual_count')},
+        'Review Details': {index + 2 for index, rec in enumerate(ordered) if rec.get('manual_count')},
+        'Favorites': set(),
+    }
+    for rec, values in zip(ordered, table[2:]):
+        if rec.get('favorite'):
+            favorites.append([value[2] if isinstance(value, tuple) and value[0] == 'formula' else value
+                              for value in values])
+            if rec.get('manual_count'):
+                highlighted['Favorites'].add(len(favorites))
     sheets = [('Results', table, 2),
               ('Review Details', [list(rows[0])] + [list(row.values()) for row in rows], 1),
               ('Measurement Notes', [
@@ -458,54 +496,93 @@ def export_final_results(records, output):
                   ['Lineal density','Derived density (RBCs/mm) = reviewed flux (RBCs/s) / apparent speed (mm/s). Uses the same image interval and inherits Speed QC. N/A when flux or speed is unavailable or speed is nonpositive.'],
                   ['Density units','RBCs/mm = 1000 times RBCs/um. Count corrections update flux and density; they do not refit the speed angle. This is an interval-level derived estimate.'],
                   ['Angle convention','Streak angle measured from horizontal in original pixel coordinates; x=space, y=time.'],
-                  ['Method',SPEED_METHOD],
+                  ['Method',SPEED_METHOD if not has_selections else
+                   'Apparent speed from the analyzed region’s streak angle. Scanner-motion correction not applied.'],
                   ['Units/sign','Unsigned speed magnitude, not signed flow direction; the legacy Velocity (um/s) column is 1000 times mm/s.'],
                   ['Calibration','Spatial scale must describe distance along the scan. Line period is time between successive image rows, including flyback; frame duration is for flux.'],
                   ['Validity','N/A for missing/nonfinite/nonpositive scale or line period, invalid/horizontal angles, no detections or blank images.'],
                   ['Review thresholds','Angles <=2 degrees or >=79 degrees are heuristic review flags, not statistical confidence estimates. The supplied detector searches approximately +/-80 degrees.'],
                   ['Limitations','One fitted angle per image; not a time-resolved velocity trace. Stalls, curved streaks, changing speed and scanner-motion bias require further validation.'],
                   ['Review','Manual addition/removal of lines updates counts and flux; it does not refit the speed angle. OK means basic checks passed, not independent validation.'],
+                  ['Manual Count','Yes marks a scan cleared for manual counting. Undo or revert restores the previous review state.'],
+                  ['Favorites','Scans marked Favorite in the editor are copied to the Favorites tab.'],
                   ['Kleinfeld et al. 1998','https://doi.org/10.1073/pnas.95.26.15741'],
                   ['Drew et al. 2010','https://doi.org/10.1007/s10827-009-0159-1'],
                   ['Chaigneau et al. 2019','https://doi.org/10.3389/fnins.2019.00644'],
-              ],1)]
+              ],1), ('Favorites', favorites, 2)]
     path = output / 'RBC_Final_Results.xlsx'
-    _write_workbook(path, sheets)
+    _write_workbook(path, sheets, highlighted=highlighted)
     return path
 
 
-def _write_workbook(path, sheets):
+def _write_workbook(path, sheets, *, highlighted=None, presentation=False):
     """Write numeric cells, cached formulas, and an audit sheet without extra dependencies."""
     ns = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main'
     rel_ns = 'http://schemas.openxmlformats.org/package/2006/relationships'
     rel_type = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/'
     definitions, relationships, overrides = [], [], []
+    highlighted = highlighted or {}
     temp = path.with_suffix('.tmp')
     with zipfile.ZipFile(temp, 'w', zipfile.ZIP_DEFLATED) as archive:
+        if presentation or any(highlighted.values()):
+            archive.writestr('xl/styles.xml', f'''<styleSheet xmlns="{ns}">
+                <numFmts count="2"><numFmt numFmtId="164" formatCode="0.000"/><numFmt numFmtId="165" formatCode="0.000000"/></numFmts>
+                <fonts count="2"><font><sz val="11"/><name val="Calibri"/></font>
+                <font><b/><color rgb="FFFFFFFF"/><sz val="11"/><name val="Calibri"/></font></fonts>
+                <fills count="4"><fill><patternFill patternType="none"/></fill>
+                <fill><patternFill patternType="gray125"/></fill>
+                <fill><patternFill patternType="solid"><fgColor rgb="FFFFC7CE"/><bgColor indexed="64"/></patternFill></fill>
+                <fill><patternFill patternType="solid"><fgColor rgb="FF234566"/><bgColor indexed="64"/></patternFill></fill></fills>
+                <borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>
+                <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+                <cellXfs count="5"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
+                <xf numFmtId="0" fontId="0" fillId="2" borderId="0" xfId="0" applyFill="1"/>
+                <xf numFmtId="0" fontId="1" fillId="3" borderId="0" xfId="0" applyFill="1" applyFont="1" applyAlignment="1"><alignment wrapText="1" vertical="center"/></xf>
+                <xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
+                <xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs>
+                <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
+                </styleSheet>''')
+            relationships.append(f'<Relationship Id="rIdStyles" Type="{rel_type}styles" Target="styles.xml"/>')
+            overrides.append('<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>')
         for sheet_index, (name, table, header_row) in enumerate(sheets, 1):
             xml_rows = []
             columns = max(len(row) for row in table)
             for number, values in enumerate(table, 1):
                 cells = []
+                red = number in highlighted.get(name, ())
                 for column, value in enumerate(values):
+                    style = ' s="1"' if red else ''
+                    if presentation and not red:
+                        if number == header_row:
+                            style = ' s="2"'
+                        elif number > header_row and column in (1, 4, 5, 7, 8, 9, 10, 11, 13, 14):
+                            style = ' s="4"' if column == 4 else ' s="3"'
                     address = f'{chr(65+column)}{number}'
                     if isinstance(value, tuple) and value[0] == 'formula':
-                        cells.append(f'<c r="{address}"><f>{escape(value[1])}</f><v>{value[2]}</v></c>')
+                        cells.append(f'<c r="{address}"{style}><f>{escape(value[1])}</f><v>{value[2]}</v></c>')
                     elif isinstance(value, bool):
-                        cells.append(f'<c r="{address}" t="b"><v>{int(value)}</v></c>')
+                        cells.append(f'<c r="{address}"{style} t="b"><v>{int(value)}</v></c>')
                     elif isinstance(value, (int, float)) and math.isfinite(value):
-                        cells.append(f'<c r="{address}"><v>{value}</v></c>')
+                        cells.append(f'<c r="{address}"{style}><v>{value}</v></c>')
                     else:
                         text = escape('N/A' if value is None else str(value))
-                        cells.append(f'<c r="{address}" t="inlineStr"><is><t>{text}</t></is></c>')
-                xml_rows.append(f'<row r="{number}">'+''.join(cells)+'</row>')
-            first_width = 65 if name in ('Results','Review Details') else 30 if name == 'Measurement Notes' else 25
+                        cells.append(f'<c r="{address}"{style} t="inlineStr"><is><t>{text}</t></is></c>')
+                height = ' ht="32" customHeight="1"' if presentation and number == header_row else ''
+                xml_rows.append(f'<row r="{number}"{height}>'+''.join(cells)+'</row>')
+            first_width = 65 if name in ('Results','Review Details','Favorites') else 30 if name == 'Measurement Notes' else 25
             other_width = 100 if name == 'Measurement Notes' else 23
+            widths = (12, 16, 11, 13, 19, 15, 12, 15, 22, 18, 17, 16, 15, 18, 14)
+            if presentation:
+                cols = ''.join(f'<col min="{index}" max="{index}" width="{width}" customWidth="1"/>'
+                               for index, width in enumerate(widths, 1))
+            else:
+                cols = (f'<col min="1" max="1" width="{first_width}" customWidth="1"/>'
+                        f'<col min="2" max="{columns}" width="{other_width}" customWidth="1"/>')
+            last_filter_row = len(table) - 2 if presentation else len(table)
             worksheet = (f'<worksheet xmlns="{ns}"><sheetViews><sheetView workbookViewId="0">'
                          f'<pane ySplit="{header_row}" topLeftCell="A{header_row+1}" activePane="bottomLeft" state="frozen"/>'
-                         f'</sheetView></sheetViews><cols><col min="1" max="1" width="{first_width}" customWidth="1"/>'
-                         f'<col min="2" max="{columns}" width="{other_width}" customWidth="1"/></cols><sheetData>'
-                         + ''.join(xml_rows) + f'</sheetData><autoFilter ref="A{header_row}:{chr(64+columns)}{len(table)}"/></worksheet>')
+                         f'</sheetView></sheetViews><cols>{cols}</cols><sheetData>'
+                         + ''.join(xml_rows) + f'</sheetData><autoFilter ref="A{header_row}:{chr(64+columns)}{last_filter_row}"/></worksheet>')
             target = f'worksheets/sheet{sheet_index}.xml'
             archive.writestr('xl/'+target, worksheet)
             definitions.append(f'<sheet name="{name}" sheetId="{sheet_index}" r:id="rId{sheet_index}"/>')

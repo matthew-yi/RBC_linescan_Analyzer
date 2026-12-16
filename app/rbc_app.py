@@ -947,6 +947,7 @@ class App:
         self.duration = tk.StringVar(value='1.0')
         self.workers = tk.IntVar(value=min(2, os.cpu_count() or 1))
         self.detector_mode = tk.StringVar(value=DEFAULT_DETECTOR)
+        self.developer_mode = tk.BooleanVar(value=False)
         ttk.Label(root, textvariable=self.brand, style='Brand.TLabel', padding=(12, 10)).pack(fill='x')
         self.main_terminal = CyberTerminal(root)
         self.theme_terminals = [self.main_terminal]
@@ -972,18 +973,29 @@ class App:
         themes = ttk.Combobox(form, textvariable=self.theme, values=('Standard', 'Arasaka', 'Ocean', 'Seattle', 'Seattle Rain', 'Tokyo'), state='readonly', width=18)
         themes.grid(row=4, column=1, sticky='w', pady=(6, 0))
         themes.bind('<<ComboboxSelected>>', self.apply_theme)
-        self.surface(form, label=True, text='Detector').grid(row=5, column=0, sticky='w')
+        self.developer_control = ttk.Checkbutton(
+            form, text='Developer mode', variable=self.developer_mode, command=self.update_developer_mode)
+        self.developer_control.grid(row=5, column=1, sticky='w', pady=(6, 0))
+        self.detector_label = self.surface(form, label=True, text='Detector')
+        self.detector_label.grid(row=7, column=0, sticky='w')
         self.adaptive_peak_control = ttk.Combobox(
             form, textvariable=self.detector_mode, state='readonly', width=30,
             values=(DEFAULT_DETECTOR, 'Legacy (v16)', 'Experimental crowded-scan', 'Three count profiles (trial)'))
-        self.adaptive_peak_control.grid(row=5, column=1, sticky='w', pady=(6, 0))
+        self.adaptive_peak_control.grid(row=7, column=1, sticky='w', pady=(6, 0))
+        self.review_columns = tk.BooleanVar(value=False)
+        self.column_review_control = ttk.Checkbutton(
+            form, text='Select vessel columns before analysis', variable=self.review_columns)
+        self.column_review_control.grid(row=6, column=1, sticky='w', pady=(6, 0))
         actions = self.surface(root, padding=(10,0))
         actions.pack(fill='x')
         self.run_button = ttk.Button(actions, text='Run entire folder', command=self.run)
         self.run_button.pack(side='left')
         self.resume_button = ttk.Button(actions, text='Resume saved review…', command=self.resume)
         self.resume_button.pack(side='left', padx=10)
-        ttk.Button(actions, text='LSPIV Velocity…', command=self.open_lspiv).pack(side='left', padx=(0, 8))
+        tools = self.surface(root, padding=(10, 4))
+        tools.pack(fill='x')
+        ttk.Button(tools, text='LSPIV Velocity…', command=self.open_lspiv).pack(side='left', padx=(0, 8))
+        ttk.Button(tools, text='Data Compiler…', command=self.open_data_compiler).pack(side='left')
         self.status = tk.StringVar(value='Choose the original folder containing the numbered scans. Collection runs automatically.')
         self.surface(root, label=True, textvariable=self.status, padding=10, wraplength=1050).pack(fill='x')
         self.progress_text = tk.StringVar(value='Ready')
@@ -996,8 +1008,8 @@ class App:
         self.open_editor_button.pack(side='left')
         self.training_button = ttk.Button(actions, text='Training Mode',
                                           command=lambda: self.open_editor(True), state='disabled')
-        self.training_button.pack(side='left', padx=(4, 0))
         self.build_editor()
+        self.update_developer_mode()
         self.log = OverlayLog(root)
         self.ocean_surfaces.append(self.log)
         self.log.pack(fill='both', expand=True, padx=10, pady=8)
@@ -1009,6 +1021,33 @@ class App:
         self.editor_seattle.on_draw = self.paint_surfaces
         root.protocol('WM_DELETE_WINDOW', self.close)
         root.after(150, self.poll)
+
+    def update_developer_mode(self):
+        enabled = self.developer_mode.get()
+        for widget in (self.detector_label, self.adaptive_peak_control):
+            if enabled:
+                widget.grid()
+            else:
+                widget.grid_remove()
+        if enabled:
+            self.training_button.pack(side='left', after=self.open_editor_button, padx=(4, 0))
+        else:
+            self.training_button.pack_forget()
+            self.detector_mode.set(DEFAULT_DETECTOR)
+            if self.training_mode:
+                self.training_mode = False
+                self.training_panel.pack_forget()
+                if self.editor.winfo_viewable():
+                    self.open_editor(False)
+
+    def open_data_compiler(self):
+        from data_compiler import DataCompilerWindow
+
+        window = getattr(self, 'data_compiler_window', None)
+        if window is not None and window.winfo_exists():
+            window.lift()
+            return
+        self.data_compiler_window = DataCompilerWindow(self.root, self.source.get() or None)
 
     def open_lspiv(self):
         from lspiv_window import LspivWindow
@@ -1224,6 +1263,11 @@ class App:
             button = ttk.Button(sidebar, text=label, command=command, state='disabled')
             button.pack(fill='x', pady=3)
             self.review_buttons.append(button)
+        self.favorite_scan = tk.BooleanVar(value=False)
+        favorite = ttk.Checkbutton(sidebar, text='Favorite scan', variable=self.favorite_scan,
+                                   command=self.set_favorite_scan)
+        favorite.pack(anchor='w', pady=(4, 0))
+        self.review_buttons.append(favorite)
         buttons = self.surface(sidebar)
         buttons.pack(fill='x')
         for column in range(2):
@@ -1312,7 +1356,7 @@ class App:
         if not self.records or self.busy:
             return
         if training is not None:
-            self.training_mode = training
+            self.training_mode = training and self.developer_mode.get()
         if self.training_mode:
             self.training_panel.pack(fill='x', padx=8, pady=(0, 4), before=self.editor_image_frame)
             self.refresh_training_panel(self.records[self.index])
@@ -1420,6 +1464,8 @@ class App:
     def set_busy(self, busy):
         self.busy = busy
         self.worker_control.configure(state='disabled' if busy else 'normal')
+        self.developer_control.configure(state='disabled' if busy else 'normal')
+        self.column_review_control.configure(state='disabled' if busy else 'normal')
         self.adaptive_peak_control.configure(state='disabled' if busy else 'readonly')
         self.preview_control.configure(state='disabled' if busy else 'readonly')
         for button in (self.run_button, self.resume_button):
@@ -1439,7 +1485,7 @@ class App:
             executable = Path(self.fiji.get()).expanduser()
             duration = float(self.duration.get())
             workers = self.workers.get()
-            detector_mode = self.detector_mode.get()
+            detector_mode = self.detector_mode.get() if self.developer_mode.get() else DEFAULT_DETECTOR
             if not 1 <= workers <= 8:
                 raise ValueError('Simultaneous images must be between 1 and 8.')
             if not source.is_dir() or not self.source.get():
@@ -1461,11 +1507,12 @@ class App:
         threading.Thread(target=self.worker, args=(source, output, executable, duration, workers),
                          kwargs={'adaptive_peaks': detector_mode == 'Experimental crowded-scan',
                                  'count_profiles': detector_mode == 'Three count profiles (trial)',
-                                 'evidence_recovery': detector_mode == DEFAULT_DETECTOR},
+                                 'evidence_recovery': detector_mode == DEFAULT_DETECTOR,
+                                 'review_columns': self.review_columns.get()},
                          daemon=True).start()
 
     def worker(self, source, output, executable, duration, workers=1, *, adaptive_peaks=False,
-               count_profiles=False, evidence_recovery=None):
+               count_profiles=False, evidence_recovery=None, review_columns=False):
         if evidence_recovery is None:
             evidence_recovery = not (adaptive_peaks or count_profiles)
         processes = []
@@ -1473,6 +1520,15 @@ class App:
             records = prepare(source, output, lambda line:self.events.put(('log', line)))
             if not records:
                 raise ValueError('No images to analyze.')
+            if review_columns:
+                reply = queue.Queue()
+                self.events.put(('column_review', (records, output, reply)))
+                selections = reply.get()
+                if selections is None:
+                    self.events.put(('cancelled', None))
+                    return
+                for index, columns in selections.items():
+                    records[index]['analysis_columns'] = columns
             profile = 'v16-crowded-experimental' if adaptive_peaks else 'v16-standard'
             if count_profiles:
                 profile = 'v17-count-profiles-trial'
@@ -1562,6 +1618,23 @@ class App:
                     self.progress.stop()
                     self.progress.configure(mode='determinate', maximum=max(total, 1), value=done)
                     self.progress_text.set(f'{done} / {total} images complete ({done/total:.0%})' if total else 'No images')
+                elif kind == 'column_review':
+                    from column_selection import FluxColumnReview
+
+                    records, output, reply = value
+                    self.progress.stop()
+                    self.progress_text.set('Select vessel columns')
+                    self.status.set('Review scan columns before starting Flux analysis.')
+                    try:
+                        FluxColumnReview(self.root, records, output, reply)
+                    except (OSError, tk.TclError) as exc:
+                        reply.put(None)
+                        messagebox.showerror('Cannot open column selection', str(exc), parent=self.root)
+                elif kind == 'cancelled':
+                    self.progress.stop()
+                    self.progress_text.set('Ready')
+                    self.set_busy(False)
+                    self.status.set('Column selection cancelled. Analysis did not start.')
                 elif kind == 'error':
                     self.progress.stop()
                     self.progress_text.set('Analysis stopped')
@@ -1621,6 +1694,7 @@ class App:
             self.raw_metadata_cache[metadata_key] = metadata_for_record(self.records[self.index], self.output)
         self.raw_metadata = self.raw_metadata_cache[metadata_key]
         self.undo = []
+        self.favorite_scan.set(self.records[self.index].get('favorite', False))
         self._image_key = None
         self.reset_contrast()
         self.open_editor()
@@ -2040,21 +2114,27 @@ class App:
             peaks.sort()
         if peaks == before:
             return
-        self.undo.append(before)
+        self.undo.append((before, rec.get('manual_count', False)))
         rec['reviewed'] = False
         self.render()
 
+    def set_favorite_scan(self):
+        if self.records and not self.busy:
+            self.records[self.index]['favorite'] = self.favorite_scan.get()
+
     def undo_edit(self):
         if self.undo:
-            self.records[self.index]['peaks'] = self.undo.pop()
-            self.records[self.index]['reviewed'] = False
+            rec = self.records[self.index]
+            rec['peaks'], rec['manual_count'] = self.undo.pop()
+            rec['reviewed'] = False
             self.render()
 
     def reset(self):
         if self.records:
             rec = self.records[self.index]
-            self.undo.append(rec['peaks'].copy())
+            self.undo.append((rec['peaks'].copy(), rec.get('manual_count', False)))
             rec['peaks'] = rec['automatic_peaks'].copy()
+            rec['manual_count'] = False
             rec['reviewed'] = False
             self.tool.set('add')
             self.show_lines.set(True)
@@ -2064,8 +2144,9 @@ class App:
     def clear_manual(self):
         if not self.records or self.busy: return
         rec = self.records[self.index]
-        self.undo.append(rec['peaks'].copy())
+        self.undo.append((rec['peaks'].copy(), rec.get('manual_count', False)))
         rec['peaks'] = []
+        rec['manual_count'] = True
         rec['reviewed'] = False
         self.tool.set('add')
         self.show_lines.set(True)

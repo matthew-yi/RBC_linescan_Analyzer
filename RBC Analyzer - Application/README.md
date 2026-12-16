@@ -18,7 +18,9 @@ c. Simultaneous images - increasing the number speeds up analysis but uses more 
 d. Appearance - Fun themes. Doesn’t affect analysis  
 2. Click “Run Entire Folder” and wait until the editor window opens  
 
-**Evidence-guided recovery** is the default detector for new runs. Choose **Legacy (v16)** in the Detector menu to reproduce the previous Standard detector for comparisons.
+**Evidence-guided recovery** is the default detector. Enable **Developer mode** to choose another detector or open **Training Mode** after a run or when reviewing a saved session. Training Mode shows the discrepancy and labeling controls in the review editor.
+
+To select a vessel region before Flux analysis, enable **Select vessel columns before analysis** and click **Run entire folder**. Drag across each vessel preview and use **Previous** or **Next** to save its selection. **Start Flux Analysis** runs Fiji on the selected columns for each scan, keeping the full recording duration. Scans without a selection use their full width. The review images reflect the analyzed region, and the CSV and Excel exports record the selected column bounds.
 
 ## LSPIV longscan velocity
 
@@ -28,9 +30,11 @@ Click **Analyze** to save the current selection and process the saved scans as a
 
 The app automatically creates a new date-and-time-stamped folder such as `LSPIV Results 2026-12-10 14-35-09` beside the dataset’s `Line scans` folder. If that folder cannot be identified uniquely, the app saves inside the selected folder (or beside the TIFF for a single-file selection) and shows its path under the controls. It updates `lineScanData.xlsx` after each scan and exports a velocity CSV and two PNGs per scan. The PNGs include the Gaussian fit, raw data, cross-correlation, and velocity trace. Scan numbers come from the acquisition folders. When you select a mounted network folder, the app saves the results there.
 
-The fit uses the supplied MATLAB script’s peak indexing and displacement formula. The app shows individual speeds as magnitudes and records the correlation sign separately in the CSV. The reported mean is the magnitude of the signed mean, and the sample SD uses the signed estimates. Red estimates are MATLAB-style moving-window outliers and are excluded from both statistics. The workbook flags scans whose SD exceeds 20% of their mean. Matching PrairieView scan line timing and X scale also provide seconds and mm/s.
+The fit uses the supplied MATLAB script’s peak indexing and displacement formula. The app shows individual speeds as magnitudes and records the correlation sign separately in the CSV. The reported mean is the magnitude of the signed mean, and the sample SD uses the signed estimates. Red estimates are MATLAB-style moving-window outliers and are excluded from both statistics. The workbook flags scans whose SD exceeds 20% of their mean. LSPIV converts velocity to mm/s as pixels per scan line × PrairieView X scale (µm/pixel) ÷ scan line period ÷ 1000. The workbook reports the reciprocal X scale as the pixel-to-micron ratio (pixels/µm), and the per-scan CSV records both spatial units and the scan line period.
 
-The workbook also records detected pulse peaks, heart rate estimated from their median spacing, and a separate pulse QC flag. The CSV and velocity plots mark each candidate peak. The app estimates pulse rate from a time-calibrated speed trace with at least three peak intervals. It flags intervals that differ from the median by more than 20%, candidate rhythms slower than 200 bpm, and traces with gaps or insufficient data. Peak detection uses light smoothing and a minimum separation of 60 ms.
+The workbook records detected pulse peaks and beats per second as peak count divided by the total scan time from PrairieView frame metadata. The review window shows the rate estimated from peak spacing and a separate pulse QC flag. The CSV and velocity plots mark each candidate peak. The app estimates pulse rate from a time-calibrated speed trace with at least three peak intervals. It flags intervals that differ from the median by more than 20%, candidate rhythms slower than 200 bpm, and traces with gaps or insufficient data. Peak detection uses light smoothing and a minimum separation of 60 ms.
+
+After analysis, left-click an accepted velocity dot to mark it as a pulse peak. Right-click (or Control-click on macOS) a marked peak to remove it. The count, estimated rate and pulse QC update as you edit. **Save peak edits** updates that scan’s CSV and both figures and refreshes the run workbook.
 
 This Python adaptation uses the phase-weighted cross-correlation and Gaussian fit from the supplied `LSPIV_longscan_automate.m` and Kim et al.'s *Line-Scanning Particle Image Velocimetry*. Install dependencies with First Time Setup.
 
