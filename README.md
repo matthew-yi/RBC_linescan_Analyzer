@@ -12,7 +12,7 @@ desktop
 3. Select the experiment folder containing the linescans  
 ## Running the Linescan Analyzer Algorithm
 1. Before running, check:  
-a. Fiji Executable - app should be pathed to Fiji  
+a. Fiji. If the field is empty, click Browse and choose the Fiji app or launcher.
 b. Fallback duration - used if the scan timing is not available  
 c. Simultaneous images - increasing the number speeds up analysis but uses more CPU  
 d. Appearance - Fun themes. Doesn’t affect analysis  
@@ -188,7 +188,8 @@ C1 Troubleshooting
 Problem Action  
 App does not launch Run First Time Setup and inspect any error message.  
 No images found Confirm the experiment folder contains the original linescan TIFFs.  
-Fiji cannot be found Browse to the Fiji executable.  
+Fiji cannot be found. Click Browse beside Fiji and choose the Fiji app or launcher.
+If Windows reports a path-length error during setup, extract the app to a short local folder such as `C:\RBC Analyzer` and run First Time Setup there.
 Computer slows down Reduce simultaneous images to 1 on the next run.  
 Missing final Excel file Review all images and click Finish / export.  
 Missing metadata Keep matching XML and ENV files; inspect Metadata.  

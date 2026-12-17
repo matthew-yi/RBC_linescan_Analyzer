@@ -14,6 +14,7 @@ from datetime import datetime
 from contextlib import ExitStack
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
+from install_rbc import find_fiji, path_error_message, resolve_fiji
 from native_cursor import NativeCircleCursor
 from metadata_browser import metadata_for_record, editor_fields, read_visibility, write_visibility, DEFAULT_FIELDS, associated_xml, documentation_documents
 from rbc_workflow import prepare, build_macro, import_detections, save_session, speed_measurement, streak_slope, lineal_density, restore_acquisition_metadata
@@ -943,7 +944,7 @@ class App:
         self.undo = []
         self.scale = 1.0
         self.source = tk.StringVar()
-        self.fiji = tk.StringVar(value='/Applications/Fiji.app/Contents/MacOS/ImageJ-macosx')
+        self.fiji = tk.StringVar(value=str(find_fiji(Path(__file__).resolve().parent.parent) or ''))
         self.duration = tk.StringVar(value='1.0')
         self.workers = tk.IntVar(value=min(2, os.cpu_count() or 1))
         self.detector_mode = tk.StringVar(value=DEFAULT_DETECTOR)
@@ -959,7 +960,7 @@ class App:
         form = self.surface(root, padding=10)
         self.main_form = form
         form.pack(fill='x')
-        for row, (label, variable, command) in enumerate((('Original scan folder', self.source, self.choose_source), ('Fiji executable', self.fiji, self.choose_fiji))):
+        for row, (label, variable, command) in enumerate((('Original scan folder', self.source, self.choose_source), ('Fiji', self.fiji, self.choose_fiji))):
             self.surface(form, label=True, text=label).grid(row=row, column=0, sticky='w')
             ttk.Entry(form, textvariable=variable, width=85).grid(row=row, column=1, sticky='ew')
             ttk.Button(form, text='Browse…', command=command).grid(row=row, column=2)
@@ -986,16 +987,15 @@ class App:
         self.column_review_control = ttk.Checkbutton(
             form, text='Select vessel columns before analysis', variable=self.review_columns)
         self.column_review_control.grid(row=6, column=1, sticky='w', pady=(6, 0))
-        actions = self.surface(root, padding=(10,0))
+        actions = self.surface(root, padding=(10, 0))
+        self.action_bar = actions
         actions.pack(fill='x')
         self.run_button = ttk.Button(actions, text='Run entire folder', command=self.run)
         self.run_button.pack(side='left')
-        self.resume_button = ttk.Button(actions, text='Resume saved review…', command=self.resume)
+        self.resume_button = ttk.Button(actions, text='Resume saved review', command=self.resume)
         self.resume_button.pack(side='left', padx=10)
-        tools = self.surface(root, padding=(10, 4))
-        tools.pack(fill='x')
-        ttk.Button(tools, text='LSPIV Velocity…', command=self.open_lspiv).pack(side='left', padx=(0, 8))
-        ttk.Button(tools, text='Data Compiler…', command=self.open_data_compiler).pack(side='left')
+        ttk.Button(actions, text='LSPIV Velocity', command=self.open_lspiv).pack(side='left', padx=(0, 8))
+        ttk.Button(actions, text='Data Compiler', command=self.open_data_compiler).pack(side='left', padx=(0, 8))
         self.status = tk.StringVar(value='Choose the original folder containing the numbered scans. Collection runs automatically.')
         self.surface(root, label=True, textvariable=self.status, padding=10, wraplength=1050).pack(fill='x')
         self.progress_text = tk.StringVar(value='Ready')
@@ -1039,6 +1039,10 @@ class App:
                 self.training_panel.pack_forget()
                 if self.editor.winfo_viewable():
                     self.open_editor(False)
+        self.root.after_idle(self.fit_action_bar)
+
+    def fit_action_bar(self):
+        self.root.minsize(max(640, self.action_bar.winfo_reqwidth()), 360)
 
     def open_data_compiler(self):
         from data_compiler import DataCompilerWindow
@@ -1454,7 +1458,7 @@ class App:
             self.source.set(value)
 
     def choose_fiji(self):
-        value = filedialog.askopenfilename(title='Choose Fiji executable (inside Fiji.app/Contents/MacOS on macOS)')
+        value = filedialog.askopenfilename(parent=self.root, title='Choose the Fiji app or launcher')
         if value:
             self.fiji.set(value)
 
@@ -1482,7 +1486,8 @@ class App:
         try:
             from PIL import Image, ImageTk
             source = Path(self.source.get()).expanduser().resolve()
-            executable = Path(self.fiji.get()).expanduser()
+            fiji_path = self.fiji.get().strip()
+            executable = resolve_fiji(Path(fiji_path).expanduser()) if fiji_path else None
             duration = float(self.duration.get())
             workers = self.workers.get()
             detector_mode = self.detector_mode.get() if self.developer_mode.get() else DEFAULT_DETECTOR
@@ -1490,13 +1495,16 @@ class App:
                 raise ValueError('Simultaneous images must be between 1 and 8.')
             if not source.is_dir() or not self.source.get():
                 raise ValueError('Choose an existing source folder.')
-            if not executable.is_file():
-                raise ValueError('Choose the Fiji executable first.')
+            if executable is None:
+                raise ValueError('Use Browse beside Fiji to choose the app or launcher. You can also enter its installation folder.')
             if not math.isfinite(duration) or duration <= 0:
                 raise ValueError('Fallback duration must be a positive number.')
             output = create_run_folder(source)
         except (ValueError, ImportError, OSError, tk.TclError) as exc:
-            messagebox.showerror('Cannot start', str(exc)+'\nInstall dependencies with: python3 -m pip install -r requirements.txt')
+            message = path_error_message(exc)
+            if isinstance(exc, ImportError):
+                message += '\nRun First Time Setup to install the app dependencies.'
+            messagebox.showerror('Cannot start', message)
             return
         # Every run is isolated, preserving previous analyses and source files.
         self.set_busy(True)
@@ -1602,7 +1610,7 @@ class App:
                     except subprocess.TimeoutExpired:
                         process.kill()
                         process.wait()
-            self.events.put(('error', str(exc)))
+            self.events.put(('error', path_error_message(exc)))
         finally:
             self.process = None
             self.processes = []

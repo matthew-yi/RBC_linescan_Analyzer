@@ -1,12 +1,57 @@
 #!/usr/bin/env python3
 """First-time setup. Run with an installed Python 3.10+ interpreter."""
+import errno
 import os
+import plistlib
 from pathlib import Path
 import shutil
 import subprocess
 import sys
 import uuid
 import venv
+
+
+def resolve_fiji(path):
+    """Resolve a Fiji launcher, application bundle, or installation folder."""
+    if path.is_file():
+        return path.absolute()
+    info = path / 'Contents/Info.plist'
+    if path.suffix.lower() == '.app' and info.is_file():
+        try:
+            with info.open('rb') as stream:
+                name = plistlib.load(stream).get('CFBundleExecutable')
+        except (OSError, ValueError, plistlib.InvalidFileException):
+            name = None
+        if isinstance(name, str) and name == Path(name).name:
+            candidate = path / 'Contents/MacOS' / name
+            if candidate.is_file():
+                return candidate.absolute()
+    for relative in ('Contents/MacOS/ImageJ-macosx', 'Contents/MacOS/fiji-macos',
+                     'ImageJ-win64.exe', 'fiji-windows-x64.exe', 'ImageJ-linux64', 'fiji-linux-x64'):
+        candidate = path / relative
+        if candidate.is_file():
+            return candidate.absolute()
+    return None
+
+
+def find_fiji(project):
+    for location in (Path('/Applications/Fiji.app'), Path.home() / 'Applications/Fiji.app',
+                     project / 'Fiji.app', project / 'Fiji', Path.home() / 'Fiji.app',
+                     Path('C:/Fiji.app'), Path('C:/Program Files/Fiji.app')):
+        launcher = resolve_fiji(location)
+        if launcher is not None:
+            return launcher
+    for name in ('fiji', 'ImageJ-linux64', 'ImageJ-win64.exe', 'fiji-windows-x64.exe'):
+        location = shutil.which(name)
+        if location:
+            return Path(location)
+    return None
+
+
+def path_error_message(exc):
+    if getattr(exc, 'winerror', None) == 206 or getattr(exc, 'errno', None) == errno.ENAMETOOLONG:
+        return f'{exc}\nMove the app or scan folder to a shorter path and try again.'
+    return str(exc)
 
 
 def main():
@@ -41,21 +86,13 @@ def main():
             backup.rename(environment)
         raise
 
-    fiji_candidates = [
-        Path('/Applications/Fiji.app/Contents/MacOS/ImageJ-macosx'),
-        Path.home() / 'Applications/Fiji.app/Contents/MacOS/ImageJ-macosx',
-        project / 'Fiji.app/ImageJ-win64.exe',
-        Path.home() / 'Fiji.app/ImageJ-win64.exe',
-        Path('C:/Fiji.app/ImageJ-win64.exe'),
-    ]
-    fiji = next((p for p in fiji_candidates if p.is_file()), None)
-    fiji = fiji or shutil.which('ImageJ-linux64') or shutil.which('ImageJ-win64.exe')
+    fiji = find_fiji(project)
     print('\nPython setup complete.', flush=True)
     if fiji:
         print(f'Fiji found: {fiji}')
     else:
         print('Fiji is also required for analysis. Download it from https://fiji.sc/ and install it.')
-    print('In the app, use Browse beside Fiji executable to select Fiji if needed.')
+    print('In the app, use Browse beside Fiji to select the Fiji app or launcher if needed.')
     print('Open Launch RBC Analyzer.command (Mac) or Launch RBC Analyzer.bat (Windows).')
     return 0
 
@@ -64,5 +101,5 @@ if __name__ == '__main__':
     try:
         sys.exit(main())
     except Exception as exc:
-        print(f'\nSetup failed: {exc}', file=sys.stderr)
+        print(f'\nSetup failed: {path_error_message(exc)}', file=sys.stderr)
         sys.exit(1)
