@@ -17,7 +17,9 @@ from tkinter import filedialog, messagebox, ttk
 from install_rbc import find_fiji, path_error_message, resolve_fiji
 from native_cursor import NativeCircleCursor
 from metadata_browser import metadata_for_record, editor_fields, read_visibility, write_visibility, DEFAULT_FIELDS, associated_xml, documentation_documents
-from rbc_workflow import prepare, build_macro, import_detections, save_session, speed_measurement, streak_slope, lineal_density, restore_acquisition_metadata
+from scan_calibration import calibration_dialog
+from channel_selection import channel_inventory, select_channels
+from rbc_workflow import discover_flux_images, prepare, build_macro, import_detections, save_session, streak_slope, restore_acquisition_metadata
 from rbc_workflow import TRAINING_REASONS, review_discrepancy
 
 
@@ -946,6 +948,7 @@ class App:
         self.source = tk.StringVar()
         self.fiji = tk.StringVar(value=str(find_fiji(Path(__file__).resolve().parent.parent) or ''))
         self.duration = tk.StringVar(value='1.0')
+        self.calibration_settings = (None, None, False)
         self.workers = tk.IntVar(value=min(2, os.cpu_count() or 1))
         self.detector_mode = tk.StringVar(value=DEFAULT_DETECTOR)
         self.developer_mode = tk.BooleanVar(value=False)
@@ -967,6 +970,8 @@ class App:
         form.columnconfigure(1, weight=1)
         self.surface(form, label=True, text='Fallback duration (seconds)').grid(row=2, column=0, sticky='w')
         ttk.Entry(form, textvariable=self.duration, width=12).grid(row=2, column=1, sticky='w')
+        self.calibration_button = ttk.Button(form, text='Calibration…', command=self.configure_calibration)
+        self.calibration_button.grid(row=2, column=2, sticky='ew')
         self.surface(form, label=True, text='Simultaneous images').grid(row=3, column=0, sticky='w')
         self.worker_control = ttk.Spinbox(form, from_=1, to=8, textvariable=self.workers, width=10)
         self.worker_control.grid(row=3, column=1, sticky='w')
@@ -1452,6 +1457,11 @@ class App:
             exponent=max(-5,min(5,-pixels/48))
             self.zoom(1.2**exponent)
 
+    def configure_calibration(self):
+        settings = calibration_dialog(self.root, self.calibration_settings)
+        if settings is not None:
+            self.calibration_settings = settings
+
     def choose_source(self):
         value = filedialog.askdirectory(title='Choose raw linescan experiment folder or collected_ome_tif')
         if value:
@@ -1468,6 +1478,7 @@ class App:
     def set_busy(self, busy):
         self.busy = busy
         self.worker_control.configure(state='disabled' if busy else 'normal')
+        self.calibration_button.configure(state='disabled' if busy else 'normal')
         self.developer_control.configure(state='disabled' if busy else 'normal')
         self.column_review_control.configure(state='disabled' if busy else 'normal')
         self.adaptive_peak_control.configure(state='disabled' if busy else 'readonly')
@@ -1499,7 +1510,6 @@ class App:
                 raise ValueError('Use Browse beside Fiji to choose the app or launcher. You can also enter its installation folder.')
             if not math.isfinite(duration) or duration <= 0:
                 raise ValueError('Fallback duration must be a positive number.')
-            output = create_run_folder(source)
         except (ValueError, ImportError, OSError, tk.TclError) as exc:
             message = path_error_message(exc)
             if isinstance(exc, ImportError):
@@ -1508,24 +1518,41 @@ class App:
             return
         # Every run is isolated, preserving previous analyses and source files.
         self.set_busy(True)
-        self.status.set('Collecting images and metadata…')
+        self.status.set('Finding linescan channels…')
         self.progress.configure(mode='indeterminate')
         self.progress.start(15)
-        self.progress_text.set('Collecting input files…')
-        threading.Thread(target=self.worker, args=(source, output, executable, duration, workers),
+        self.progress_text.set('Finding channels…')
+        threading.Thread(target=self.worker, args=(source, None, executable, duration, workers),
                          kwargs={'adaptive_peaks': detector_mode == 'Experimental crowded-scan',
                                  'count_profiles': detector_mode == 'Three count profiles (trial)',
                                  'evidence_recovery': detector_mode == DEFAULT_DETECTOR,
-                                 'review_columns': self.review_columns.get()},
+                                 'review_columns': self.review_columns.get(),
+                                 'calibration_settings': self.calibration_settings},
                          daemon=True).start()
 
     def worker(self, source, output, executable, duration, workers=1, *, adaptive_peaks=False,
-               count_profiles=False, evidence_recovery=None, review_columns=False):
+               count_profiles=False, evidence_recovery=None, review_columns=False,
+               calibration_settings=(None, None, False)):
         if evidence_recovery is None:
             evidence_recovery = not (adaptive_peaks or count_profiles)
         processes = []
         try:
-            records = prepare(source, output, lambda line:self.events.put(('log', line)))
+            log = lambda line: self.events.put(('log', line))
+            if output is None:
+                inventory = channel_inventory(discover_flux_images(source))
+                if not inventory:
+                    raise ValueError('No TIFF linescans found in the selected folder.')
+                reply = queue.Queue()
+                self.events.put(('channel_selection', (inventory, reply)))
+                channels = reply.get()
+                if channels is None:
+                    self.events.put(('cancelled', 'Channel selection'))
+                    return
+                output = create_run_folder(source)
+                self.events.put(('status', 'Collecting selected images and metadata…'))
+                records = prepare(source, output, log, channels=channels, calibration_settings=calibration_settings)
+            else:
+                records = prepare(source, output, log)
             if not records:
                 raise ValueError('No images to analyze.')
             if review_columns:
@@ -1564,13 +1591,13 @@ class App:
                     if workers == 1:
                         macro.write_text(build_macro(records, output, duration, adaptive_peaks=adaptive_peaks,
                                                      count_profiles=count_profiles,
-                                                     evidence_recovery=evidence_recovery))
+                                                     evidence_recovery=evidence_recovery), encoding='utf-8')
                         log = summary
                     else:
                         macro.write_text(build_macro(records, output, duration, indices=indices,
                                                      completion_name=marker, adaptive_peaks=adaptive_peaks,
                                                      count_profiles=count_profiles,
-                                                     evidence_recovery=evidence_recovery))
+                                                     evidence_recovery=evidence_recovery), encoding='utf-8')
                         log = stack.enter_context((output / f'fiji_worker_{worker+1}.log').open('w'))
                         summary.write(f'Worker {worker+1}: {len(indices)} images; log: {log.name}\n')
                         summary.flush()
@@ -1626,6 +1653,14 @@ class App:
                     self.progress.stop()
                     self.progress.configure(mode='determinate', maximum=max(total, 1), value=done)
                     self.progress_text.set(f'{done} / {total} images complete ({done/total:.0%})' if total else 'No images')
+                elif kind == 'channel_selection':
+                    inventory, reply = value
+                    self.progress_text.set('Select channels')
+                    try:
+                        reply.put(select_channels(self.root, inventory))
+                    except tk.TclError as exc:
+                        reply.put(None)
+                        messagebox.showerror('Cannot open channel selection', str(exc), parent=self.root)
                 elif kind == 'column_review':
                     from column_selection import FluxColumnReview
 
@@ -1642,7 +1677,7 @@ class App:
                     self.progress.stop()
                     self.progress_text.set('Ready')
                     self.set_busy(False)
-                    self.status.set('Column selection cancelled. Analysis did not start.')
+                    self.status.set(f'{value or "Column selection"} cancelled. Analysis did not start.')
                 elif kind == 'error':
                     self.progress.stop()
                     self.progress_text.set('Analysis stopped')
@@ -1792,20 +1827,14 @@ class App:
 
     def show_speed_details(self):
         if not self.records:
-            messagebox.showinfo('Speed / calibration','Open a review image to inspect its calibration.',parent=self.editor)
+            messagebox.showinfo('Scan metadata','Open a review image to inspect its calibration.',parent=self.editor)
             return
         text = (
             'Current measurement values and their display switches are on the Display switches tab.\n\n'
-            'Speed = scale / (1000 x line period x |tan(angle)|).\n'
-            'Lineal density (RBCs/mm) = flux (RBCs/s) / speed (mm/s).\n'
-            'Density updates with count edits and inherits Speed QC.\n'
-            'Uses original pixels, independent of display zoom.\n\n'
-            'Velocity is one unsigned, apparent speed per image. Scanner-motion correction is not applied. '
-            'Adding/removing lines changes counts, not the fitted angle. Review shallow/limit angles, '
-            'curved streaks, changing flow and possible stalls. Basic QC does not establish measurement accuracy.\n\n'
+            'Flux = reviewed RBC count / frame duration (s).\n'
+            'Velocity and lineal density are available through LSPIV and the Data Compiler.\n\n'
             'XML and ENV values include instrument settings which may describe the overview image or '
-            'other channels. Raw TIFF PhysicalSizeY can be spatial metadata even when the image rows '
-            'represent time. The calculated speed uses the frame-level XML line period, not that TIFF field.\n'
+            'other channels. Use the frame-level XML scan line period for linescan timing.\n'
             'Date/time use the instrument clock; the files do not specify a timezone.\n\n'
             'References: Kleinfeld et al. (1998); Drew et al. (2010); Chaigneau et al. (2019). '
             'Full measurement notes are included in the exported workbook.')

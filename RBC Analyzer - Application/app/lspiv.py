@@ -9,13 +9,14 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path
 
+from scan_calibration import resolve_calibration
 from collect_linescans_updated import is_source_image
-from rbc_workflow import _write_workbook, natural_key, unique_scan_number
+from rbc_workflow import _write_workbook, unique_scan_number, scan_number, scan_sort_key, frame_identity, channel_name, image_dimensions
 from extract_linescan_periods_batch_v2 import children_named, first_child_named, local_name
 
 # Averaging span, starting-row stride, and lag in scan lines.
 PRESETS = {'Capillary': (100, 20, 5), 'Artery': (150, 20, 1), 'Custom': (100, 25, 2)}
-FRAME_NAME = re.compile(r'(.+)_Cycle(\d+)_Ch\d+_(\d+)\.ome\.tiff?$', re.I)
+FRAME_NAME = re.compile(r'(.+)_Cycle(\d+)_Ch\d+_(\d+)(?:\.ome)?\.tiff?$', re.I)
 
 
 @dataclass(frozen=True)
@@ -32,7 +33,7 @@ def calibration(image):
     return scan_metadata(image)[:2]
 
 
-def scan_metadata(image):
+def prairieview_metadata(image):
     """Return line period, X scale, and total frame duration from PrairieView."""
     match = FRAME_NAME.fullmatch(image.name)
     candidates = [image.with_suffix('.xml')]
@@ -75,6 +76,15 @@ def scan_metadata(image):
                     if local_name(axis.tag) == 'IndexedValue' and axis.get('index') == 'XAxis':
                         scale = positive(axis.get('value')) or scale
     return period, scale, duration
+
+
+def scan_metadata(image, settings=(None, None, False)):
+    """Get calibrated seconds/line, micrometers/pixel and duration."""
+    try:
+        period, scale, duration = prairieview_metadata(image)
+    except (OSError, ET.ParseError):
+        period = scale = duration = None
+    return resolve_calibration(image, period, scale, duration, settings)[:3]
 
 
 def load_scan(image):
@@ -168,6 +178,86 @@ def analyze(image, first_column, last_column, span, stride, lag, *, lines=None, 
     ]
 
 
+@dataclass(frozen=True)
+class ColumnQC:
+    selected: tuple[int, int]
+    suggested: tuple[int, int] | None
+    suggested_speed: float | None
+    max_change_percent: float | None
+    worst_bounds: tuple[int, int] | None
+    tested: int
+    attempted: int
+    flag: str
+
+
+def suggest_columns(lines):
+    """Suggest the longest contiguous region with substantial temporal contrast."""
+    import numpy as np
+
+    # The percentile spread is insensitive to isolated bright or dark pixels.
+    low, high = np.percentile(lines, (10, 90), axis=0)
+    contrast = high - low
+    reference = float(np.percentile(contrast, 75))
+    if not math.isfinite(reference) or reference <= 0:
+        return None
+    usable = contrast >= .25 * reference
+    # A sharp drop at an acquisition edge can indicate an incomplete edge column.
+    if len(contrast) >= 5:
+        if contrast[0] < .7 * np.median(contrast[1:4]):
+            usable[0] = False
+        if contrast[-1] < .7 * np.median(contrast[-4:-1]):
+            usable[-1] = False
+    changes = np.flatnonzero(np.diff(np.r_[False, usable, False]))
+    regions = [(int(first + 1), int(stop)) for first, stop in zip(changes[::2], changes[1::2])]
+    regions = [region for region in regions if region[1] - region[0] + 1 >= 5]
+    if not regions:
+        return None
+    return max(regions, key=lambda region: (
+        region[1] - region[0] + 1, float(np.mean(contrast[region[0] - 1:region[1]]))))
+
+
+def assess_columns(lines, settings, points):
+    """Re-run the same correlation method with suggested and nearby column bounds."""
+    import numpy as np
+
+    first, last, span, stride, lag = settings
+    selected = first, last
+    suggested = suggest_columns(lines)
+    width = lines.shape[1]
+    baseline = summarize(points)[0]
+    speeds = {selected: baseline}
+
+    def measure(bounds):
+        if bounds not in speeds:
+            try:
+                result = analyze(None, *bounds, span, stride, lag, lines=lines)
+                speeds[bounds] = summarize(result)[0]
+            except (ValueError, RuntimeError, np.linalg.LinAlgError):
+                speeds[bounds] = None
+        return speeds[bounds]
+
+    suggested_speed = measure(suggested) if suggested is not None else None
+    alternatives = {(first + offset, last) for offset in (-2, -1, 1, 2)}
+    alternatives.update((first, last + offset) for offset in (-2, -1, 1, 2))
+    alternatives = sorted((a, b) for a, b in alternatives if 1 <= a < b <= width)
+    velocities = [(bounds, measure(bounds)) for bounds in alternatives]
+    successful = [(bounds, speed) for bounds, speed in velocities if speed is not None]
+    maximum = None
+    worst = None
+    flag = 'Review'
+    if baseline is not None and successful:
+        worst, velocity = max(successful, key=lambda item: abs(item[1] - baseline))
+        difference = abs(velocity - baseline)
+        if baseline > 0:
+            maximum = 100 * difference / baseline
+        if difference > .1 * baseline:
+            flag = 'Yes'
+        elif len(successful) == len(alternatives):
+            flag = 'No'
+    return ColumnQC(selected, suggested, suggested_speed, maximum, worst,
+                    len(successful), len(alternatives), flag)
+
+
 def velocity_conversion_factor(line_period, microns_per_pixel):
     """Convert pixels per scan line to mm/s with PrairieView calibration."""
     if not line_period or not microns_per_pixel:
@@ -180,12 +270,13 @@ def export_csv(destination, image, points, settings, period, scale, *, pulse=Non
     factor = velocity_conversion_factor(period, scale)
     if pulse is None:
         pulse = estimate_pulse(points, period)
+    identity = scan_identity_columns(image)
     with Path(destination).open('w', newline='', encoding='utf-8') as stream:
         writer = csv.writer(stream)
         writer.writerow(['scan_number', 'image', 'first_column', 'last_column', 'averaging_span_rows', 'stride_rows',
                          'lag_rows', 'start_row', 'time_s', 'line_period_s', 'um_per_pixel',
                          'velocity_px_per_line', 'velocity_mm_per_s', 'r_squared', 'status', 'correlation_sign', 'pulse_peak', 'px_per_um',
-                         'velocity_conversion_multiplier'])
+                         'velocity_conversion_multiplier', 'cycle', 'frame', 'channel', 'channel_name'])
         for point in points:
             valid = math.isfinite(point.velocity)
             signed = point.signed_velocity if point.signed_velocity is not None else point.velocity
@@ -196,15 +287,7 @@ def export_csv(destination, image, points, settings, period, scale, *, pulse=Non
                              point.velocity * factor if valid and factor is not None else '',
                              point.r_squared if valid else '', point.status, sign,
                              '' if pulse.peak_rows is None else int(point.start_row in pulse.peak_rows),
-                             1 / scale if scale else '', scale])
-
-
-def scan_number(image):
-    """Preserve the numbered acquisition folder, including leading zeros."""
-    if image.parent.name.isdecimal():
-        return image.parent.name
-    match = re.match(r'(\d+)_LineScan-', image.name, re.I)
-    return match[1] if match else None
+                             1 / scale if scale else '', scale, *identity])
 
 
 def results_parent(scans, selected_folder):
@@ -221,7 +304,7 @@ def results_parent(scans, selected_folder):
 
 
 def discover_scans(folder):
-    """Find PrairieView OME-TIFFs or grayscale TIFF candidates in numbered folders."""
+    """Find PrairieView linescan TIFFs or grayscale TIFF candidates in numbered folders."""
     def raise_read_error(error):
         raise error
 
@@ -232,11 +315,9 @@ def discover_scans(folder):
         parent = Path(directory)
         tiffs = [parent / name for name in names
                  if Path(name).suffix.lower() in ('.tif', '.tiff') and not is_source_image(name)]
-        ome = [path for path in tiffs if FRAME_NAME.fullmatch(path.name)]
-        candidates.extend(ome or [path for path in tiffs if scan_number(path) or parent == folder])
-    return sorted(candidates, key=lambda path: (
-        int(scan_number(path)) if scan_number(path) else math.inf,
-        natural_key(str(path.relative_to(folder)))))
+        scans = [path for path in tiffs if FRAME_NAME.fullmatch(path.name)]
+        candidates.extend(scans or [path for path in tiffs if scan_number(path) or parent == folder])
+    return sorted(candidates, key=scan_sort_key)
 
 
 def summarize(points):
@@ -348,7 +429,12 @@ def beats_per_second(pulse, duration):
 HEADERS = ['Linescan #', 'Linescan Name', 'Unique Identifier',
            'Velocity (pixels/scan)', 'Standard Deviation (pixels/scan)',
            'Pixel-to-Micron Ratio (px/µm)', 'Velocity (mm/s)', 'Standard Deviation (mm/s)',
-           'SD Over 20% of Mean?', 'Heartbeats Detected', 'Heartbeats per Second']
+           'SD Over 20% of Mean?', 'Heartbeats Detected', 'Heartbeats per Second',
+           'Selected First Column', 'Selected Last Column', 'Suggested First Column',
+           'Suggested Last Column', 'Suggested Velocity (pixels/scan)', 'Suggested Velocity (mm/s)',
+           'Suggested vs Selected Change (%)', 'Suggested Difference Over 10%?',
+           'Max Boundary Change (%)', 'Worst First Column', 'Worst Last Column',
+           'Boundary Tests Completed', 'Boundary Tests Attempted', 'Boundary Sensitivity Over 10%?', 'Cycle', 'Frame', 'Channel', 'Channel Name', 'Image Width (pixels)', 'Image Height (pixels)', 'Spatial Resolution (µm/pixel)', 'Temporal Resolution (ms/line)']
 
 
 def export_summary(output, rows):
@@ -360,12 +446,44 @@ def export_summary(output, rows):
             prefix = re.match(r'(\d+)_', image)
             identifier = prefix[1] if prefix else None
         sd_flag = None if mean_px is None or sd_px is None else ('Yes' if flag == 'SD > 20% of mean' else 'No')
+        qc = row[18] if len(row) > 18 else None
+        if qc is None:
+            column_values = [None] * 14
+        else:
+            factor = velocity_conversion_factor(row[16], 1 / row[17] if row[17] else None)
+            suggested_mm = qc.suggested_speed * factor if factor and qc.suggested_speed is not None else None
+            suggestion_change, suggestion_flag = None, None
+            if mean_px is not None and qc.suggested_speed is not None:
+                delta = abs(qc.suggested_speed - mean_px)
+                suggestion_change = 100 * delta / mean_px if mean_px > 0 else None
+                suggestion_flag = 'Yes' if delta > .1 * mean_px else 'No'
+            column_values = [*qc.selected, *(qc.suggested or (None, None)), qc.suggested_speed, suggested_mm,
+                             suggestion_change, suggestion_flag, qc.max_change_percent, *(qc.worst_bounds or (None, None)),
+                             qc.tested, qc.attempted, qc.flag]
         table.append([scan, image, identifier, mean_px, sd_px, row[17], mean_mm, sd_mm,
-                      sd_flag, row[11], row[15]])
+                      sd_flag, row[11], row[15], *column_values,
+                      *(row[19] if len(row) > 19 else scan_identity_columns(Path(row[2]))),
+                      *(row[20] if len(row) > 20 else image_dimensions(Path(row[2]))),
+                      1 / row[17] if row[17] else None, row[16] * 1000 if row[16] else None])
     _write_workbook(output / 'lineScanData.xlsx', [('LSPIV Summary', table, 1)])
 
 
-def summary_row(image, points, period, scale, *, pulse=None, duration=None):
+def scan_identity_columns(image):
+    cycle, channel, frame = frame_identity(image)
+    name = None
+    match = FRAME_NAME.fullmatch(image.name)
+    if match:
+        xml = image.with_name(match[1] + '.xml')
+        if image.parent.name == 'collected_ome_tif' and not xml.is_file():
+            xml = image.parent.parent / 'collected_xml' / xml.name
+        try:
+            name = channel_name(ET.parse(xml).getroot(), image.name)
+        except (OSError, ET.ParseError):
+            pass
+    return cycle, frame, channel, name
+
+
+def summary_row(image, points, period, scale, *, pulse=None, duration=None, column_qc=None, dimensions=None):
     if pulse is None:
         pulse = estimate_pulse(points, period)
     mean, sd, ratio, flag = summarize(points)
@@ -376,4 +494,4 @@ def summary_row(image, points, period, scale, *, pulse=None, duration=None):
             ratio * 100 if ratio is not None else None, flag,
             sum(point.status == 'accepted' for point in points), len(points),
             len(pulse.peak_rows) if pulse.peak_rows is not None else None, pulse.bpm, pulse.qc,
-            duration, beats_per_second(pulse, duration), period, 1 / scale if scale else None]
+            duration, beats_per_second(pulse, duration), period, 1 / scale if scale else None, column_qc, scan_identity_columns(image), dimensions if dimensions is not None else image_dimensions(image)]

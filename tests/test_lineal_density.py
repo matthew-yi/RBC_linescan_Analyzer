@@ -5,7 +5,7 @@ import unittest
 import zipfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
-from rbc_workflow import lineal_density,final_rows,result_row,save_session
+from rbc_workflow import lineal_density,final_rows,result_row,save_session,speed_measurement
 
 
 def record():
@@ -16,17 +16,17 @@ def record():
 class LinealDensityTests(unittest.TestCase):
     def test_known_density_and_um_conversion(self):
         rec=record()
-        self.assertAlmostEqual(final_rows([rec])[0]['Lineal Density (RBCs/mm)'],100)
-        self.assertAlmostEqual(final_rows([rec])[0]['Lineal Density (RBCs/mm)'],result_row(rec)['Lineal Density (RBCs/um)']*1000)
+        self.assertAlmostEqual(lineal_density(final_rows([rec])[0]['Final Flux (RBCs/s)'],speed_measurement(rec)['mm_s']),100)
+        self.assertNotIn('Lineal Density (RBCs/um)',result_row(rec))
 
     def test_count_edits_update_density_and_invalid_inputs_are_na(self):
         rec=record()
         edited=copy.deepcopy(rec);edited['peaks']=edited['peaks'][:25]
-        self.assertAlmostEqual(final_rows([edited])[0]['Lineal Density (RBCs/mm)'],50)
+        self.assertAlmostEqual(lineal_density(final_rows([edited])[0]['Final Flux (RBCs/s)'],speed_measurement(edited)['mm_s']),50)
         for flux,speed in ((None,.5),(50,None),(50,0),(50,-1),(float('inf'),.5),(50,float('nan'))):
             self.assertIsNone(lineal_density(flux,speed))
         rec['meta'][2]=-1
-        self.assertIsNone(final_rows([rec])[0]['Lineal Density (RBCs/mm)'])
+        self.assertIsNone(lineal_density(50,speed_measurement(rec)['mm_s']))
         self.assertEqual(lineal_density(0,.5),0)
 
     def test_final_csv_excel_formula_cached_value_and_invalid_case(self):
@@ -35,13 +35,8 @@ class LinealDensityTests(unittest.TestCase):
             out=Path(temp);save_session([good,bad],out)
             with (out/'RBC_Final_Results.csv').open() as handle:
                 rows=list(csv.DictReader(handle))
-            self.assertAlmostEqual(float(rows[0]['Lineal Density (RBCs/mm)']),100)
-            self.assertEqual(rows[1]['Lineal Density (RBCs/mm)'],'N/A')
-            ns={'s':'http://schemas.openxmlformats.org/spreadsheetml/2006/main'}
+            self.assertNotIn('Lineal Density (RBCs/mm)',rows[0])
+            self.assertEqual(float(rows[0]['Final Flux (RBCs/s)']),50)
             with zipfile.ZipFile(out/'RBC_Final_Results.xlsx') as archive:
-                root=ET.fromstring(archive.read('xl/worksheets/sheet1.xml'))
-                cells={c.get('r'):c for c in root.findall('.//s:c',ns)}
-                self.assertEqual(cells['M3'].find('s:f',ns).text,'H3/I3')
-                self.assertAlmostEqual(float(cells['M3'].find('s:v',ns).text),100)
-                self.assertEqual(cells['M4'].find('s:is/s:t',ns).text,'N/A')
-                self.assertIn('Lineal Density (RBCs/mm)',archive.read('xl/worksheets/sheet2.xml').decode())
+                for sheet_number in (1,2,4):
+                    self.assertNotIn(b'Lineal density',archive.read(f'xl/worksheets/sheet{sheet_number}.xml'))

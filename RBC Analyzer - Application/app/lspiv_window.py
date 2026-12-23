@@ -12,11 +12,13 @@ from tkinter import filedialog, messagebox, ttk
 from PIL import Image, ImageOps
 
 from column_selection import ColumnSelection
+from scan_calibration import calibration_dialog
+from channel_selection import channel_inventory, select_channels, filter_channels
 
 from lspiv_figures import export_figures
 
 from lspiv import (
-    PRESETS, analyze, beats_per_second, discover_scans, estimate_pulse, export_csv, export_summary,
+    PRESETS, analyze, assess_columns, beats_per_second, discover_scans, estimate_pulse, export_csv, export_summary,
     load_scan, results_parent, review_pulse, scan_metadata, scan_number, summarize, summary_row, validate_settings,
     velocity_conversion_factor,
 )
@@ -45,6 +47,7 @@ class LspivWindow(tk.Toplevel, ColumnSelection):
         self.events = queue.Queue()
         self.poll_id = None
         self.period = self.scale = self.duration = None
+        self.calibration_settings = (None, None, False)
         self.first = tk.StringVar(value='1')
         self.last = tk.StringVar()
         self.preset = tk.StringVar(value='Capillary')
@@ -58,6 +61,8 @@ class LspivWindow(tk.Toplevel, ColumnSelection):
         self.folder_button.pack(side='left')
         self.open_button = ttk.Button(sources, text='Open TIFF…', command=self.open_image)
         self.open_button.pack(side='left', padx=8)
+        self.calibration_button = ttk.Button(sources, text='Calibration…', command=self.configure_calibration)
+        self.calibration_button.pack(side='left')
         self.wrapping_labels = []
         self.add_wrapping_label(form, self.filename)
         ttk.Label(form, text='Select the vessel columns, then click Next to review the next scan.').pack(anchor='w', pady=(8, 0))
@@ -128,14 +133,32 @@ class LspivWindow(tk.Toplevel, ColumnSelection):
             variable.set(value)
             entry.configure(state='normal' if self.preset.get() == 'Custom' else 'readonly')
 
+    def configure_calibration(self):
+        settings = calibration_dialog(self, self.calibration_settings)
+        if settings is not None:
+            self.calibration_settings = settings
+            if self.scans:
+                self.open_current()
+
     def open_folder(self):
         folder = filedialog.askdirectory(parent=self, initialdir=self.initial_folder,
                                          title='Choose a folder containing linescans')
         if folder:
             source = Path(folder)
             self.initial_folder = source
-            self.background(lambda: discover_scans(source),
-                            lambda paths: self.start_queue(paths, source), 'Finding linescans…')
+            def discover():
+                paths = discover_scans(source)
+                return paths, channel_inventory(paths)
+
+            def choose(result):
+                paths, inventory = result
+                channels = select_channels(self, inventory)
+                if channels is not None:
+                    self.start_queue(filter_channels(paths, channels), source)
+                else:
+                    self.status.set('Channel selection cancelled.')
+
+            self.background(discover, choose, 'Finding linescans…')
 
     def open_image(self):
         path = filedialog.askopenfilename(parent=self, initialdir=self.initial_folder,
@@ -180,7 +203,7 @@ class LspivWindow(tk.Toplevel, ColumnSelection):
                 sample = ((sample.astype(float) - low) * (255 / (float(high) - float(low)))).clip(0, 255)
             preview = ImageOps.autocontrast(Image.fromarray(sample.astype('uint8')))
             try:
-                period, scale, duration = scan_metadata(path)
+                period, scale, duration = scan_metadata(path, self.calibration_settings)
             except (OSError, ET.ParseError):
                 period = scale = duration = None
             return lines, preview, period, scale, duration
@@ -189,9 +212,10 @@ class LspivWindow(tk.Toplevel, ColumnSelection):
             self.lines, self.preview_source, self.period, self.scale, self.duration = result
             self.image = path
             self.width = self.lines.shape[1]
-            self.calibration_text.set(
-                f'PrairieView   {self.period:g} s/line   |   {1 / self.scale:g} px/µm'
-                if self.period and self.scale else 'Velocity in mm/s requires a PrairieView line period and X scale.')
+            calibration = (
+                f'{self.period * 1000:g} ms/line   |   {self.scale:g} µm/pixel'
+                if self.period and self.scale else 'Velocity in mm/s requires spatial and temporal calibration.')
+            self.calibration_text.set(f'{self.width} × {self.lines.shape[0]} pixels   |   {calibration}')
             saved = self.selections.get(self.scan_index)
             if saved:
                 preset, settings = saved
@@ -320,13 +344,15 @@ class LspivWindow(tk.Toplevel, ColumnSelection):
         pulse = self.pulse_drafts.get(index)
         if pulse is None:
             return
-        selection, points, _, period, scale, duration, _ = self.results[index]
+        selection, points, previous_row, period, scale, duration, _ = self.results[index]
         _, settings = selection
         image = self.scans[index]
         output = self.output
         lines = self.lines if self.image == image else None
         stem = self.scan_stem(index, image)
-        row = summary_row(image, points, period, scale, pulse=pulse, duration=duration)
+        row = summary_row(image, points, period, scale, pulse=pulse, duration=duration,
+                          column_qc=previous_row[18] if len(previous_row) > 18 else None,
+                          dimensions=previous_row[20] if len(previous_row) > 20 else None)
         rows = [row if i == index else saved[2] for i, saved in sorted(self.results.items())]
 
         def compute():
@@ -392,14 +418,16 @@ class LspivWindow(tk.Toplevel, ColumnSelection):
                     else:
                         lines = load_scan(image)
                         try:
-                            period, scale, duration = scan_metadata(image)
+                            period, scale, duration = scan_metadata(image, self.calibration_settings)
                         except (OSError, ET.ParseError):
                             period = scale = duration = None
                     _, settings = selection
                     diagnostics = {}
                     points = analyze(image, *settings, lines=lines, diagnostics=diagnostics)
                     pulse = estimate_pulse(points, period)
-                    row = summary_row(image, points, period, scale, pulse=pulse, duration=duration)
+                    column_qc = assess_columns(lines, settings, points)
+                    row = summary_row(image, points, period, scale, pulse=pulse, duration=duration,
+                                      column_qc=column_qc, dimensions=(lines.shape[1], lines.shape[0]))
                     stem = self.scan_stem(index, image)
                     export_figures(output, stem, lines, settings[:2], points, diagnostics, pulse_rows=pulse.peak_rows)
                     export_csv(output / f'{stem}_velocity.csv', image, points, settings, period, scale, pulse=pulse)
@@ -426,7 +454,7 @@ class LspivWindow(tk.Toplevel, ColumnSelection):
     def background(self, work, on_success, message, *, preserve_status=False):
         previous_status = self.status.get()
         self.status.set(message)
-        buttons = (self.open_button, self.folder_button, self.run_button,
+        buttons = (self.open_button, self.folder_button, self.calibration_button, self.run_button,
                    self.previous_button, self.next_button, self.retry_button, self.save_peaks_button)
         for button in buttons:
             button.configure(state='disabled')
@@ -448,7 +476,7 @@ class LspivWindow(tk.Toplevel, ColumnSelection):
                 self.status.set(result)
                 self.poll_id = self.after(0, poll)
                 return
-            for button in buttons[:2]:
+            for button in buttons[:3]:
                 button.configure(state='normal')
             self.update_actions()
             if success:

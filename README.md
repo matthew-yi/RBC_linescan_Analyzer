@@ -34,6 +34,8 @@ The fit uses the supplied MATLAB script’s peak indexing and displacement formu
 
 The workbook records detected pulse peaks and beats per second as peak count divided by the total scan time from PrairieView frame metadata. The review window shows the rate estimated from peak spacing and a separate pulse QC flag. The CSV and velocity plots mark each candidate peak. The app estimates pulse rate from a time-calibrated speed trace with at least three peak intervals. It flags intervals that differ from the median by more than 20%, candidate rhythms slower than 200 bpm, and traces with gaps or insufficient data. Peak detection uses light smoothing and a minimum separation of 60 ms.
 
+The Excel summary includes background column-quality checks. A suggested region uses the longest contiguous group of at least five columns with robust temporal contrast at least 25% of the 75th-percentile column contrast, excluding sharply attenuated acquisition edges. The app reruns the same MATLAB-style estimator within that region and compares the result with the reviewed selection. It also moves each selected boundary independently by one or two columns whenever the resulting bounds are valid. The maximum absolute change relative to the selected velocity is reported as a percentage, with a Yes flag above 10% and Review for incomplete checks. These are heuristic reproducibility checks and the primary exported velocity uses the user's selected columns.
+
 After analysis, left-click an accepted velocity dot to mark it as a pulse peak. Right-click (or Control-click on macOS) a marked peak to remove it. The count, estimated rate and pulse QC update as you edit. **Save peak edits** updates that scan’s CSV and both figures and refreshes the run workbook.
 
 This Python adaptation uses the phase-weighted cross-correlation and Gaussian fit from the supplied `LSPIV_longscan_automate.m` and Kim et al.'s *Line-Scanning Particle Image Velocimetry*. Install dependencies with First Time Setup.
@@ -62,7 +64,7 @@ When the image is corrected, click “Save/Next”. Repeat for every image and t
 ### Metadata in the editor
 1. Click the “Metadata” button to open a window showing the raw .xml file, switches for specific fields be shown in  
 the UI as well as relevant documentation  
-2. Date, Time, RBC Count, Frame Period, Flux, Lineal Density and Velocity are shown by default  
+2. Date, Time, RBC Count, Frame Period and Flux are shown by default
 ## Finishing Analysis
 1. After checking every image, click finish/export. The app will also export automatically if you click next after  
 viewing the last image  
@@ -112,7 +114,7 @@ SHIH LAB / RBC LINESCAN ANALYZER 03
 
 SUPPLEMENT A / DATA DICTIONARY  
 ## Measurement & export fields
-Inventory of calculated, review and audit data.  
+The Flux results report counts, flux and acquisition metadata. LSPIV supplies calibrated velocity, and the Data Compiler calculates lineal density from that velocity and the reviewed flux. The legacy angle-based measurement definitions below describe historical exports.
 A3 Measurements and review fields  
 Field(s) Definition  
 Automatic RBC count; final RBC count Number of automatically detected streaks; number remaining after manual review.  

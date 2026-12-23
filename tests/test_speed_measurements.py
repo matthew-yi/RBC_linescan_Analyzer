@@ -26,8 +26,8 @@ class SpeedMeasurementTests(unittest.TestCase):
             self.assertAlmostEqual(measured['um_s'],250)
             self.assertEqual(measured['qc'],'OK (basic checks)')
         row=result_row(record())
-        self.assertAlmostEqual(row['Apparent RBC Speed (mm/s)'],.5)
-        self.assertAlmostEqual(row['Velocity (um/s)'],500)
+        self.assertNotIn('Apparent RBC Speed (mm/s)', row)
+        self.assertNotIn('Velocity (um/s)', row)
 
     def test_frame_duration_is_not_used_as_line_period(self):
         rec=record(meta=[500,.001,.5,-1],duration_source='manual fallback')
@@ -42,7 +42,7 @@ class SpeedMeasurementTests(unittest.TestCase):
                     rec['meta'][index]=value
                     result=speed_measurement(rec)
                     self.assertIsNone(result['mm_s'])
-                    self.assertIsNone(result_row(rec)['Velocity (um/s)'])
+                    self.assertNotIn('Velocity (um/s)', result_row(rec))
                     self.assertTrue(result['qc'].startswith('N/A:'))
 
     def test_unusable_angles_blank_and_no_detections(self):
@@ -66,7 +66,7 @@ class SpeedMeasurementTests(unittest.TestCase):
         self.assertEqual(speed_measurement(first)['mm_s'],speed_measurement(edited)['mm_s'])
         self.assertNotEqual(result_row(first)['Flux (RBCs/s)'],result_row(edited)['Flux (RBCs/s)'])
 
-    def test_final_exports_include_speed_calibration_qc_formula_and_notes(self):
+    def test_final_exports_hide_speed_and_keep_calibration(self):
         records=[record(),record(image='2_scan.tif',meta=[1,.001,-1,-1])]
         with tempfile.TemporaryDirectory() as temp:
             output=Path(temp)
@@ -74,20 +74,22 @@ class SpeedMeasurementTests(unittest.TestCase):
             for name in ('RBC_Results.csv','RBC_Results_sorted.csv','RBC_Final_Results.csv'):
                 with (output/name).open() as handle:
                     rows=list(csv.DictReader(handle))
-                self.assertAlmostEqual(float(rows[0]['Apparent RBC Speed (mm/s)']),.5)
-                self.assertEqual(rows[1]['Apparent RBC Speed (mm/s)'],'N/A')
-                self.assertIn('spatial scale',rows[1]['Speed QC'])
+                self.assertNotIn('Apparent RBC Speed (mm/s)', rows[0])
+                self.assertNotIn('Streak Angle (deg)', rows[0])
+                self.assertNotIn('Speed QC', rows[0])
+                self.assertNotIn('Speed Method', rows[0])
                 self.assertEqual(rows[0]['Scan Line Period (s)'],'0.001')
-                self.assertIn('correction not applied',rows[0]['Speed Method'])
+                self.assertEqual(rows[1]['Spatial Scale (um/px)'],'N/A')
             with zipfile.ZipFile(output/'RBC_Final_Results.xlsx') as archive:
                 for name in archive.namelist(): ET.fromstring(archive.read(name))
                 ns={'s':'http://schemas.openxmlformats.org/spreadsheetml/2006/main'}
                 sheet=ET.fromstring(archive.read('xl/worksheets/sheet1.xml'))
                 cells={c.get('r'):c for c in sheet.findall('.//s:c',ns)}
                 self.assertAlmostEqual(float(cells['I3'].find('s:v',ns).text),.5)
-                self.assertEqual(cells['I3'].find('s:f',ns).text,'K3/(1000*E3*ABS(TAN(RADIANS(J3))))')
                 self.assertEqual(cells['I4'].find('s:is/s:t',ns).text,'N/A')
                 self.assertIn('Measurement Notes',archive.read('xl/workbook.xml').decode())
-                self.assertIn('scanner-motion correction not applied',archive.read('xl/worksheets/sheet3.xml').decode())
-            # Saving an older session recalculates the new columns without reanalysis.
-            self.assertAlmostEqual(final_rows(records)[0]['Apparent RBC Speed (mm/s)'],.5)
+                for sheet_number in (1, 2, 4):
+                    data=archive.read(f'xl/worksheets/sheet{sheet_number}.xml')
+                    self.assertNotIn(b'Apparent RBC speed',data)
+                    self.assertNotIn(b'ABS(TAN',data)
+            self.assertNotIn('Apparent RBC Speed (mm/s)',final_rows(records)[0])

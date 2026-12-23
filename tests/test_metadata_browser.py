@@ -35,6 +35,8 @@ class MetadataBrowserTests(unittest.TestCase):
             self.assertEqual(raw['XML/PVScan/System[1]/@device'],'test')
             self.assertEqual(raw['ENV/Environment/@value'],'gainsetting')
             self.assertEqual(raw['TIFF/Width'],'56')
+            self.assertEqual(editor_fields(rec,raw)['Image Width (pixels)'],'56')
+            self.assertEqual(editor_fields(rec,raw)['Image Height (pixels)'],'300')
             self.assertEqual(raw['OME/Page[1]/OME/Instrument[1]/@ID'],'laser1')
             (out/'collected_xml'/(base+'.xml')).unlink()
             self.assertEqual(metadata_for_record(rec,out),raw)
@@ -43,8 +45,8 @@ class MetadataBrowserTests(unittest.TestCase):
             after=editor_fields(rec,raw)
             self.assertEqual(after['RBC count'],'3')
             self.assertNotEqual(before['Flux'],after['Flux'])
-            self.assertNotEqual(before['Lineal density'],after['Lineal density'])
-            self.assertEqual(before['Velocity'],after['Velocity'])
+            self.assertNotIn('Lineal density',after)
+            self.assertNotIn('Velocity',after)
 
     def test_preferences_keep_empty_selection_and_arbitrary_raw_fields(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -52,7 +54,7 @@ class MetadataBrowserTests(unittest.TestCase):
             write_visibility(tmp,[])
             self.assertEqual(read_visibility(tmp),[])
             write_visibility(tmp,['XML/PVScan/@date','Velocity'])
-            self.assertEqual(read_visibility(tmp),['XML/PVScan/@date','Velocity'])
+            self.assertEqual(read_visibility(tmp),['XML/PVScan/@date'])
 
     def test_prepare_preserves_environment_for_portability(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -6,10 +6,11 @@ import re
 from collections import Counter
 from pathlib import Path
 import xml.etree.ElementTree as ET
-from rbc_workflow import speed_measurement, lineal_density
+from rbc_workflow import calibration_columns
 from collect_linescans_updated import image_channel
 
-DEFAULT_FIELDS = ['Date', 'Time', 'RBC count', 'Frame period', 'Flux', 'Lineal density', 'Velocity']
+DEFAULT_FIELDS = ['Date', 'Time', 'RBC count', 'Frame period', 'Flux', 'Image Width (pixels)', 'Image Height (pixels)']
+HIDDEN_FIELDS = {'Lineal density', 'Velocity', 'Speed QC', 'Streak angle'}
 
 
 def flatten_xml(root, prefix):
@@ -108,27 +109,29 @@ def metadata_for_record(rec, output):
 
 
 def editor_fields(rec, raw):
-    speed=speed_measurement(rec)
+    calibration = calibration_columns(rec)
     duration=rec['meta'][0]
     flux=len(rec['peaks'])/duration if math.isfinite(duration) and duration>0 else None
-    density=lineal_density(flux,speed['mm_s'])
     def show(value, unit): return f'{value:.6g} {unit}' if value is not None else 'N/A'
     return {'Date':rec.get('acquisition_date') or 'N/A', 'Time':rec.get('acquisition_time') or 'N/A',
             'RBC count':str(len(rec['peaks'])), 'Frame period':show(duration if duration>0 else None,'s'),
-            'Flux':show(flux,'RBCs/s'), 'Lineal density':show(density,'RBCs/mm'),
-            'Velocity':show(speed['mm_s'],'mm/s (apparent)'),
-            'Speed QC':speed['qc'], 'Detection QC':rec.get('qc') or 'OK',
-            'Streak angle':show(speed['angle'],'degrees'), 'Spatial scale':show(speed['scale'],'um/pixel'),
-            'Line period':show(speed['line_period'],'s/row'),
+            'Flux':show(flux,'RBCs/s'), 'Detection QC':rec.get('qc') or 'OK',
+            'Spatial scale':show(calibration['Spatial Scale (um/px)'],'um/pixel'),
+            'Line period':show(calibration['Scan Line Period (s)'],'s/row'),
             'Automatic RBC count':str(len(rec['automatic_peaks'])),
             'Timing source':rec.get('duration_source','N/A'),
+            'Spatial calibration source':rec.get('spatial_calibration_source','N/A'),
+            'Temporal calibration source':rec.get('line_calibration_source','N/A'),
+            'Image Width (pixels)': str(rec.get('image_width') or raw.get('TIFF/Width') or 'N/A'),
+            'Image Height (pixels)': str(rec.get('image_height') or raw.get('TIFF/Height') or 'N/A'),
             'Image filename':rec['image'], 'Channel':str(image_channel(rec['image'])) if image_channel(rec['image']) is not None else 'N/A', **raw}
 
 
 def read_visibility(output):
     try:
         fields=json.loads((Path(output)/'editor_fields.json').read_text())
-        if isinstance(fields,list) and all(isinstance(f,str) for f in fields): return fields
+        if isinstance(fields,list) and all(isinstance(f,str) for f in fields):
+            return [field for field in fields if field not in HIDDEN_FIELDS]
     except (OSError,ValueError): pass
     return DEFAULT_FIELDS.copy()
 

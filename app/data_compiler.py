@@ -66,7 +66,7 @@ def read_export(path, sheet_name, image_headers):
 
 
 def image_key(name):
-    return re.sub(r'^\d+_(?=LineScan-)', '', Path(name).name, flags=re.I).casefold()
+    return re.sub(r'^.*?_(?=LineScan-)', '', Path(name).name, flags=re.I).casefold()
 
 
 def index_scans(rows, name_fields):

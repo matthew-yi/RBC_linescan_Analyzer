@@ -5,14 +5,29 @@ import unittest
 import zipfile
 import xml.etree.ElementTree as ET
 from PIL import Image
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from collect_linescans_updated import collect_linescans
 from rbc_workflow import prepare, build_macro, import_detections, result_row, save_session, final_rows, export_final_results
-from rbc_workflow import TRAINING_REASONS
+from rbc_workflow import TRAINING_REASONS, ij_string
 
 XML = '''<PVScan><PVStateShard><PVStateValue key="micronsPerPixel"><IndexedValue index="XAxis" value="0.5"/></PVStateValue></PVStateShard><Sequence cycle="1"><Frame index="1"><PVStateShard><PVStateValue key="scanLinePeriod" value="0.001"/><PVStateValue key="framePeriod" value="2"/></PVStateShard></Frame><Frame index="2"><PVStateShard><PVStateValue key="scanLinePeriod" value="0.002"/><PVStateValue key="framePeriod" value="4"/></PVStateShard></Frame></Sequence></PVScan>'''
 
 class WorkflowTests(unittest.TestCase):
+    def test_macro_entry_points_do_not_depend_on_comment_encoding(self):
+        from unittest.mock import patch
+        from rbc_workflow import build_macro
+        macro_path = Path(__file__).resolve().parents[1] / 'app/RBC_Linescan_Analyzer2.0.ijm'
+        original = macro_path.read_text(encoding='utf-8')
+        modified = original.replace('// ── SINGLE MODE', '// SINGLE MODE')
+        record = {'image': 'scan.tif', 'meta': [1, .001, .5, 1]}
+        with patch('pathlib.Path.read_text', return_value=modified) as read:
+            macro = build_macro([record], PureWindowsPath(r'C:\My Data\Analysis'), 1)
+        read.assert_called_once_with(encoding='utf-8-sig')
+        self.assertIn('open("C:/My Data/Analysis/analysis_input/0.tif")', macro)
+        self.assertIn('function runSingleMode()', macro)
+        self.assertNotIn('macro "RBC Linescan Analyzer2.0"', macro)
+        self.assertEqual(ij_string(PureWindowsPath(r'\\server\share\scan.tif')), '"//server/share/scan.tif"')
+
     def test_training_labels_export_tracks_balanced_edits_and_cleared_reasons(self):
         record = dict(image='1_scan.tif', peaks=[10, 30], automatic_peaks=[10, 20],
                       meta=[2, -1, -1, -1], angle=0, reviewed=False)
@@ -161,8 +176,8 @@ class WorkflowTests(unittest.TestCase):
             self.assertEqual(row['RBC Count'], 4)
             self.assertEqual(row['Automatic Count'], 3)
             self.assertEqual(row['Flux (RBCs/s)'], 2)
-            self.assertAlmostEqual(row['Velocity (um/s)'], 500)
-            self.assertAlmostEqual(row['Lineal Density (RBCs/um)'], .004)
+            self.assertNotIn('Velocity (um/s)', row)
+            self.assertNotIn('Lineal Density (RBCs/um)', row)
             self.assertEqual(row['Inter-RBC CV'], 0)
             with (output/'RBC_Results.csv').open() as handle:
                 self.assertEqual(len(list(csv.DictReader(handle))), 2)
@@ -193,13 +208,13 @@ class WorkflowTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)/'raw'
             root.mkdir()
-            with self.assertRaisesRegex(ValueError, 'No OME TIFF'):
+            with self.assertRaisesRegex(ValueError, 'No TIFF'):
                 prepare(root, Path(temp)/'out')
 
     def test_missing_scale(self):
         row = result_row(dict(image='10_x', peaks=[], automatic_peaks=[], meta=[1,-1,-1,-1], angle=0, reviewed=False))
         self.assertEqual(row['Flux (RBCs/s)'], 0)
-        self.assertIsNone(row['Velocity (um/s)'])
+        self.assertNotIn('Velocity (um/s)', row)
         self.assertIsNone(row['Inter-RBC CV'])
 
 if __name__ == '__main__':

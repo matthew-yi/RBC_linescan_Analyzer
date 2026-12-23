@@ -6,6 +6,7 @@ import zipfile
 from collect_linescans_updated import collect_linescans, is_linescan_image, is_source_image
 from rbc_workflow import prepare, export_final_results, result_row
 from metadata_browser import editor_fields
+from lspiv import discover_scans, scan_metadata
 
 XML='<PVScan><PVStateShard><PVStateValue key="micronsPerPixel"><IndexedValue index="XAxis" value="0.5"/></PVStateValue></PVStateShard><Sequence cycle="1"><Frame index="1"><PVStateShard><PVStateValue key="framePeriod" value="2"/><PVStateValue key="scanLinePeriod" value="0.001"/></PVStateShard></Frame></Sequence></PVScan>'
 
@@ -75,3 +76,43 @@ class ChannelTests(unittest.TestCase):
         self.assertTrue(is_linescan_image('9_LineScan-X_Cycle00001_Ch12_000001.OME.TIFF'))
         self.assertFalse(is_linescan_image('LineScan-X-Cycle00001_Ch2Source.tif'))
         self.assertTrue(is_source_image('LineScan-X-Cycle00001_Ch12Source.TIFF'))
+
+    def test_mixed_tiff_extensions_in_nested_segments(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            folder = root / 'raw' / 'LineScan-test - Segment 2'
+            self.scan(folder, [1, 2, 4, 10])
+            for channel, extension in ((2, '.tif'), (4, '.TIFF')):
+                image = folder / f'LineScan-test_Cycle00001_Ch{channel}_000001.ome.tif'
+                image.rename(folder / f'LineScan-test_Cycle00001_Ch{channel}_000001{extension}')
+            (folder / 'References').mkdir()
+            (folder / 'References' / 'reference.tif').write_bytes(b'reference')
+            scans = discover_scans(root / 'raw')
+            records = prepare(root / 'raw', root / 'run', log=lambda _: None)
+            self.assertEqual(len(scans), 4)
+            self.assertEqual([r['channel'] for r in records], [1, 2, 4, 10])
+            self.assertEqual([Path(r['source']) for r in records], [scan.resolve() for scan in scans])
+            self.assertTrue(all(scan_metadata(image) == (.001, .5, 2) for image in scans))
+            self.assertTrue(all(r['meta'][:3] == [2, .001, .5] for r in records))
+
+    def test_selected_channels_are_filtered_before_staging(self):
+        from channel_selection import channel_inventory, filter_channels
+        from rbc_workflow import discover_flux_images
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            folder = root / 'raw' / '2'
+            self.scan(folder, [1, 2, 3, 4])
+            xml = folder / 'LineScan-test.xml'
+            xml.write_text(XML.replace('</Frame>',
+                '<File channel="2" channelName="Red"/><File channel="3" channelName="Green"/></Frame>'))
+            paths = discover_flux_images(root / 'raw')
+            self.assertEqual(channel_inventory(paths), [(1, '', 1), (2, 'Red', 1),
+                                                        (3, 'Green', 1), (4, '', 1)])
+            records = prepare(root / 'raw', root / 'run', log=lambda _: None, channels={2, 3})
+            self.assertEqual([r['channel'] for r in records], [2, 3])
+            self.assertEqual([r['channel_name'] for r in records], ['Red', 'Green'])
+            self.assertEqual(len(list((root / 'run' / 'collected_ome_tif').iterdir())), 2)
+            self.assertEqual(len(list((root / 'run' / 'analysis_input').iterdir())), 2)
+            self.assertEqual([Path(r['source']) for r in records],
+                             [path.resolve() for path in filter_channels(discover_scans(root / 'raw'), {2, 3})])

@@ -23,7 +23,7 @@ from pathlib import Path
 
 
 def is_linescan_image(name):
-    return re.search(r'(?:^|_)LineScan-.*_Cycle\d+_Ch\d+_\d+\.ome\.tiff?$',name,re.I) is not None
+    return re.search(r'(?:^|_)LineScan-.*_Cycle\d+_Ch\d+_\d+(?:\.ome)?\.tiff?$',name,re.I) is not None
 
 
 def is_source_image(name):
@@ -35,7 +35,7 @@ def image_channel(name):
     return int(match[1]) if match else None
 
 
-def collect_linescans(root_dir: Path, output_dir: Path | None = None, log=print):
+def collect_linescans(root_dir: Path, output_dir: Path | None = None, log=print, *, channels=None):
     """Collect scans, returning destination-to-source paths.
 
     The CLI writes beside the original folder; the app supplies its run folder.
@@ -58,7 +58,7 @@ def collect_linescans(root_dir: Path, output_dir: Path | None = None, log=print)
     src_out.mkdir(exist_ok=True)
 
     log(f"Scanning:            {root_dir}")
-    log(f"Output (ome.tif):    {ome_out}")
+    log(f"Output (linescan TIFF):    {ome_out}")
     log(f"Output (xml):        {xml_out}")
     log(f"Output (source TIFF):  {src_out}")
     log("-" * 60)
@@ -99,11 +99,12 @@ def collect_linescans(root_dir: Path, output_dir: Path | None = None, log=print)
                    and not file.is_relative_to(parent_dir/'collected_ch3source')
                    and not (output_dir is not None and file.is_relative_to(parent_dir)))
 
-    # Collect .ome.tif files
-    for file in (p for p in files if is_linescan_image(p.name) and p.name.lower().startswith('linescan-')):
+    # Collect linescan TIFF files
+    for file in (p for p in files if is_linescan_image(p.name) and p.name.lower().startswith('linescan-')
+                 and (channels is None or image_channel(p.name) in channels)):
         dest = numbered_dest(ome_out, file)
         copy_bytes_only(file, dest)
-        log(f"[ome.tif]    {dest.name}")
+        log(f"[linescan TIFF]    {dest.name}")
         ome_count += 1
 
     # Collect .xml files
@@ -122,7 +123,7 @@ def collect_linescans(root_dir: Path, output_dir: Path | None = None, log=print)
 
     log("-" * 60)
     log("Done!")
-    log(f"  .ome.tif files copied:   {ome_count}  ->  {ome_out}")
+    log(f"  Linescan TIFF files copied:   {ome_count}  ->  {ome_out}")
     log(f"  .xml files copied:       {xml_count}  ->  {xml_out}")
     log(f"  Source TIFF files copied:  {src_count}  ->  {src_out}")
     return sources
